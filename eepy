@@ -134,8 +134,10 @@ read_os() {
   [[ $s == <->\ <0-1> ]] && print -r -- $s || print '? ?'
 }
 
+# macOS 27 moved Temperature from AppleSmartBattery into its child AppleSmartBatteryPack's BatteryData; read both.
 read_temp() {
-  local t=$(ioreg -rn AppleSmartBattery 2>/dev/null | sed -n 's/^ *"Temperature" = \([0-9][0-9]*\) *$/\1/p' | head -1)
+  local t=$(ioreg -lrn AppleSmartBattery 2>/dev/null | sed -n -e 's/^[ |]*"Temperature" = \([0-9][0-9]*\) *$/\1/p' \
+    -e 's/^[ |]*"BatteryData" = {.*[{,]"Temperature"=\([0-9][0-9]*\)[,}].*/\1/p' | head -1)
   print -r -- "${t:-?}"
 }
 
