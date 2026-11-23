@@ -140,6 +140,8 @@ t_readers() {
   BATT_OUT=$'      "Temperature" = 3038\n      "BatteryData" = {"AverageTemperature"=2900,"MaximumTemperature"=40}'
   is "$(read_temp)" 3038 exact-temperature-key
   BATT_OUT='      "VirtualTemperature" = 2909'; is "$(read_temp)" '?' temperature-missing
+  BATT_OUT=$'  |   "BatteryData" = {"Voltage"=11306}\n  | |   "BatteryData" = {"AverageTemperature"=233,"Temperature"=2279,"VirtualTemperature"=2279}'
+  is "$(read_temp)" 2279 macos27-pack-temperature
   PMSET_BATT=$'Now drawing from \'Battery Power\'\n -InternalBattery-0 (id=1)\t57%; discharging; 3:53 remaining present: true'
   is "$(read_batt)" "57 battery" on-battery
   PMSET_BATT=$'Now drawing from \'AC Power\'\n -InternalBattery-0 (id=1)\t80%; charging; 0:40 remaining present: true'
