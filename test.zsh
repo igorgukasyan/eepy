@@ -285,6 +285,18 @@ t_hold_release() {
   is "${(j:|:)CALLS}" "-n /usr/bin/pmset -a disablesleep 0|-n /usr/bin/pmset sleepnow" unopenable-err-still-releases
 }
 
+t_late_read_back() {   # the first SleepDisabled read just after pmset can still show the old value (3 of 221 releases)
+  functions -c ioreg stub_ioreg
+  ioreg() {
+    if [[ "$*" == *IOPMrootDomain* && -e $EEPY_HOME/late ]]; then rm -f $EEPY_HOME/late; print -r -- "$LATE"
+    else stub_ioreg "$@"; fi
+  }
+  CALLS=(); held Yes; LATE='"SleepDisabled" = Yes'; : > $EEPY_HOME/late; release; is $? 0 late-release-ok
+  CALLS=(); held No; LATE='"SleepDisabled" = No'; : > $EEPY_HOME/late; hold; is $? 0 late-hold-ok
+  is "${(j:|:)CALLS}" "-n /usr/bin/pmset -a disablesleep 1" late-hold-not-released
+  grep -q FAILURE $EEPY_LOG && is logged "not logged" late-read-no-failure
+}
+
 loop_reset() { HOLDING=0 LAST_CHECK=0 LAST_ACTIVE=0 END=0 NOCLAUDE=0 STOPPING= SUDO_RC=0 CALLS=()
   ROOT_OUT='"SleepDisabled" = No'; OS_OUT='0 0'; DISPLAYS=0; PS_LSTART=(4000 'L1  ')
   mkdir -p $EEPY_HOME/sessions; rm -f $EEPY_HOME/sessions/*(N) }
