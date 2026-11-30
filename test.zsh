@@ -38,6 +38,7 @@ define_stubs() {
   }
   pmset() {
     [[ "$*" == *"-g batt"* ]] && print -r -- "$PMSET_BATT"
+    [[ "$*" == "-g log" ]] && { print -r -- "pmset -g log" >> $EEPY_HOME/calls; print -r -- "$PMSET_LOG" }
     [[ $1 == displaysleepnow ]] && CALLS+=("pmset $*")
     return 0
   }
@@ -182,6 +183,28 @@ t_trigger() {
   is "$(trigger 1 4500 57 battery 0 10 40)" "TRIGGER battery temperature 45.00°C (limit 40.00°C)" range-then-heat
   is "$(trigger 0 310 57 battery 0 '?' '?')" "" range-unreadable-skipped
   is "$(trigger '?' 310 57 battery 0 10 40)" "FAILURE thermal pressure unreadable" unreadable-first
+}
+t_slept() { loop_reset; local p=$EEPY_HOME/sleepnow-pending
+  l() { print -r -- "$(strftime '%Y-%m-%d %H:%M:%S' $1) +0100 $2" }
+  NOW=1000; lid Yes; held Yes; release; is "$(<$p)" 1000 pending-written
+  : > $EEPY_HOME/calls; sleepnow_verify 1060; [[ -e $p ]] || is gone kept too-soon
+  grep -q 'pmset -g log' $EEPY_HOME/calls && is read "not read" log-not-read-too-soon
+  PMSET_LOG="$(l 500 'Wake  Wake from Deep Idle')"$'\n'"$(l 1005 "Sleep  Entering Sleep state due to 'Software Sleep pid=1'")"
+  sleepnow_verify 1100; [[ -e $p ]] && is present removed verified-pending-removed
+  [[ -e $EEPY_HOME/checks/slept ]] && is present absent verified-no-record
+  print 2000 > $p; PMSET_LOG="$(l 500 'Wake  Wake from Deep Idle')"$'\n'"$(l 2070 "Sleep  Entering Sleep state due to 'Idle Sleep'")"
+  sleepnow_verify 2100; is "$(sed -n 4p $EEPY_HOME/checks/slept)" "sleepnow at $(strftime %H:%M:%S 2000) did not sleep the Mac" not-slept
+  print 400 > $p; sleepnow_verify 2200; [[ -e $p ]] && is present removed too-old-dropped
+  is "$(sed -n 4p $EEPY_HOME/checks/slept)" "sleepnow at $(strftime %H:%M:%S 2000) did not sleep the Mac" too-old-no-verdict
+  print 3000 > $p; PMSET_LOG="$(l 2995 'Wake  Wake')"$'\n'"$(l 3004 "Sleep  Entering Sleep state due to 'Software Sleep pid=2'")"
+  sleepnow_verify 3100; [[ -e $EEPY_HOME/checks/slept ]] && is present removed next-good-sleepnow-clears
+  print 4000 > $p; PMSET_LOG='garbage'; sleepnow_verify 4100
+  [[ "$(sed -n 4p $EEPY_HOME/checks/slept)" == 'could not read pmset -g log'* ]] || is missing recorded log-unreadable
+  [[ -e $p ]] && is present removed log-unreadable-not-reread
+  print 5000 > $p; PMSET_LOG="$(l 4000 x)"$'\n'"$(l 5010 "Sleep  Entering Sleep state due to 'Software Sleep pid=3'")"
+  NOW=5100; check_once; [[ -e $p ]] && is present removed check-once-verifies
+  rm -f $p; NOW=$EPOCHSECONDS; touch -t $(date -r $((NOW - 100)) +%Y%m%d%H%M.%S) $EEPY_HOME/heartbeat
+  held Yes; lid Yes; watchdog; [[ -e $p ]] || is missing written watchdog-sleepnow-pending
 }
 t_power_check() { loop_reset; local d=$EEPY_HOME/checks
   held Yes; SUDO_RC=1; release; [[ -e $d/release ]] || is missing recorded release-recorded

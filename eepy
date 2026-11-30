@@ -537,7 +537,7 @@ hold() {
 }
 
 release() {
-  local ok=0 why msg e=$EEPY_HOME/err
+  local ok=0 why msg t e=$EEPY_HOME/err
   mkdir -p $EEPY_HOME; { : >$e } 2>/dev/null || e=/dev/null
   sudo -n /usr/bin/pmset -a disablesleep 0 2>$e
   settled 0 && ok=1
@@ -550,12 +550,40 @@ release() {
     log "FAILURE $msg"; check_fail release $msg
   fi
   if [[ $(read_attended) == 0 ]]; then
-    if sudo -n /usr/bin/pmset sleepnow 2>$e; then log "sleepnow (unattended)"; check_pass sleepnow
+    t=$(now)
+    if sudo -n /usr/bin/pmset sleepnow 2>$e; then
+      log "sleepnow (unattended)"; check_pass sleepnow
+      print -r -- $t > $EEPY_HOME/sleepnow-pending   # sleepnow_verify checks it really slept
     else why=$(<$e 2>/dev/null); msg="sleepnow failed: ${why:-no error text}"; log "FAILURE $msg"; check_fail sleepnow $msg
     fi
   fi
   (( ok )) && return 0
   return 1
+}
+
+# sleepnow_verify <now>: once the pending sleepnow is over 60 s old, looks in pmset's own log for the sleep it should have
+# caused, within 60 s of it. Reads that log (about 1.2 s) only then, and once per sleepnow. Times compare as local-time
+# strings: no date call per line.
+sleepnow_verify() {
+  local f=$EEPY_HOME/sleepnow-pending p r at
+  [[ -r $f ]] || return 0
+  p=$(<$f)
+  [[ $p == <-> ]] && (( $1 - p > 60 )) || return 0
+  rm -f $f
+  at=$(strftime '%H:%M:%S' $p)
+  r=$(pmset -g log 2>/dev/null | awk -v a="$(strftime '%Y-%m-%d %H:%M:%S' $p)" \
+    -v b="$(strftime '%Y-%m-%d %H:%M:%S' $(( p + 60 )))" '
+    /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9]/ {
+      t = substr($0, 1, 19); if (!n++) oldest = t
+      if (t >= a && t <= b && /Entering Sleep state/) found = 1
+    }
+    END { if (!n) print "none"; else if (a < oldest) print "old"; else if (found) print "slept"; else print "awake" }')
+  case $r in
+    none) check_fail slept "could not read pmset -g log to verify sleepnow at $at" ;;
+    slept) check_pass slept ;;
+    awake) check_fail slept "sleepnow at $at did not sleep the Mac" ;;
+  esac
+  return 0
 }
 
 # Holding stops a closed lid from sleeping the Mac, so macOS never locks it. lock_check <attended> sleeps the display,
@@ -778,6 +806,7 @@ check_once() {
   read -r tmin tmax <<< $(read_temp_range)
   read -r pct src <<< $(read_batt)
   scan_sessions $t   # in plain mode too, so the panel can list them; they only count in Claude mode
+  sleepnow_verify $t
   if (( NOCLAUDE )); then want=1
   elif (( ACTIVE > 0 )); then want=1 LAST_ACTIVE=$t
   elif (( LAST_ACTIVE > 0 && t - LAST_ACTIVE < GRACE )); then want=1
