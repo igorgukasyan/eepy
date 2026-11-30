@@ -17,6 +17,7 @@ define_stubs() {
     [[ " $* " == *" -l "* ]] && return ${SUDO_L_RC:-0}
     CALLS+=("$*")
     print -r -- "$*" >> $EEPY_HOME/calls
+    [[ "$*" == *sleepnow* && -n $SLEEPNOW_RC ]] && return $SLEEPNOW_RC
     if [[ "$*" == *"launchctl bootstrap"* ]]; then   # the watchdog job "runs" at once unless NO_STAMP
       (( ${AGENT_RC:-0} )) && return $AGENT_RC
       (( ${NO_STAMP:-0} )) || touch $EEPY_HOME/watchdog
@@ -181,6 +182,15 @@ t_trigger() {
   is "$(trigger 1 4500 57 battery 0 10 40)" "TRIGGER battery temperature 45.00°C (limit 40.00°C)" range-then-heat
   is "$(trigger 0 310 57 battery 0 '?' '?')" "" range-unreadable-skipped
   is "$(trigger '?' 310 57 battery 0 10 40)" "FAILURE thermal pressure unreadable" unreadable-first
+}
+t_power_check() { loop_reset; local d=$EEPY_HOME/checks
+  held Yes; SUDO_RC=1; release; [[ -e $d/release ]] || is missing recorded release-recorded
+  SUDO_RC=0; release; [[ -e $d/release ]] && is present removed release-cleared
+  held No; SUDO_RC=1; hold; is "$(sed -n 4p $d/hold)" "hold failed: read back No, sudo: stub error" hold-recorded
+  SUDO_RC=0; hold; [[ -e $d/hold ]] && is present removed hold-cleared
+  lid Yes; SLEEPNOW_RC=1; release; [[ -e $d/sleepnow ]] || is missing recorded sleepnow-recorded
+  [[ -e $d/release ]] && is present absent release-ok-while-sleepnow-fails
+  SLEEPNOW_RC=; release; [[ -e $d/sleepnow ]] && is present removed sleepnow-cleared
 }
 t_sensor_check() { loop_reset; lid No; NOW=1000; sess working
   BATT_OUT=$'  "Temperature" = 310\n  "BatteryData" = {"MaximumTemperature"=40,"MinimumTemperature"=10}'

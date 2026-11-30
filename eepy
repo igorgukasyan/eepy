@@ -521,33 +521,37 @@ settled() {
 # The only two functions that change the power setting. Callers re-read read_held; they never trust the return value.
 # sudo's stderr goes to $e: if the err file cannot be opened, zsh would skip the command, so fall back to /dev/null.
 hold() {
-  local why e=$EEPY_HOME/err
+  local why msg e=$EEPY_HOME/err
   mkdir -p $EEPY_HOME; { : >$e } 2>/dev/null || e=/dev/null
   sudo -n /usr/bin/pmset -a disablesleep 1 2>$e
   if settled 1; then
     log "hold: disablesleep 1, read back Yes"
+    check_pass hold
     return 0
   fi
   why=$(<$e 2>/dev/null)
-  log "FAILURE hold failed: read back $(read_sd)${why:+, $why}"
+  msg="hold failed: read back $(read_sd)${why:+, $why}"
+  log "FAILURE $msg"; check_fail hold $msg
   release
   return 1
 }
 
 release() {
-  local ok=0 why e=$EEPY_HOME/err
+  local ok=0 why msg e=$EEPY_HOME/err
   mkdir -p $EEPY_HOME; { : >$e } 2>/dev/null || e=/dev/null
   sudo -n /usr/bin/pmset -a disablesleep 0 2>$e
   settled 0 && ok=1
   if (( ok )); then
     log "release: disablesleep 0, read back No"
+    check_pass release
   else
     why=$(<$e 2>/dev/null)
-    log "FAILURE release failed: read back $(read_sd)${why:+, $why}"
+    msg="release failed: read back $(read_sd)${why:+, $why}"
+    log "FAILURE $msg"; check_fail release $msg
   fi
   if [[ $(read_attended) == 0 ]]; then
-    if sudo -n /usr/bin/pmset sleepnow 2>$e; then log "sleepnow (unattended)"
-    else why=$(<$e 2>/dev/null); log "FAILURE sleepnow failed: ${why:-no error text}"
+    if sudo -n /usr/bin/pmset sleepnow 2>$e; then log "sleepnow (unattended)"; check_pass sleepnow
+    else why=$(<$e 2>/dev/null); msg="sleepnow failed: ${why:-no error text}"; log "FAILURE $msg"; check_fail sleepnow $msg
     fi
   fi
   (( ok )) && return 0
