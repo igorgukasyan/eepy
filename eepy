@@ -261,6 +261,18 @@ check_pass() {   # check_pass <name>
   log "check passed: $1"
 }
 
+# checks_expire <now>: hook problems pass a day after they were last seen; other records clear only when their check passes.
+checks_expire() {
+  local n
+  local -a L
+  for n in process-name hook-fields; do
+    [[ -r $EEPY_HOME/checks/$n ]] || continue
+    L=("${(@f)$(<$EEPY_HOME/checks/$n)}")
+    [[ $L[2] == <-> ]] && (( $1 - L[2] >= 86400 )) && check_pass $n
+  done
+  return 0
+}
+
 # checks_block: sets CHECKS to three red lines per record, in name order.
 checks_block() {
   local f since doing
@@ -457,7 +469,10 @@ hook_run() {
   [[ $id =~ '^[A-Za-z0-9_-]+$' ]] || return 0
   id8=${id[1,8]}
   pid=$(claude_pid $PPID)
-  [[ -n $pid ]] || { log "hook $id8: no claude process found, ignored"; return 0 }
+  if [[ -z $pid ]]; then
+    log "hook $id8: no claude process found, ignored"; check_fail process-name "session $id8: no claude process found"
+    return 0
+  fi
   f=$EEPY_HOME/sessions/$id
   old=""; act=""
   if [[ -r $f ]]; then
@@ -465,7 +480,9 @@ hook_run() {
     old=$L[1] act=$L[2]
   fi
   next=$(hook_next "$json" "$old"); state=${next% *} touch=${next#* }
-  [[ $ev == Stop && $both != true ]] && log "FAILURE hook $id8: Stop without task info"
+  if [[ $ev == Stop && $both != true ]]; then
+    log "FAILURE hook $id8: Stop without task info"; check_fail hook-fields "session $id8: Stop without task info"
+  fi
   if [[ $state == rm ]]; then
     [[ -e $f ]] && { rm -f $f; log "hook $id8 $old -> removed ($ev)" }
     return 0
@@ -807,6 +824,7 @@ check_once() {
   read -r pct src <<< $(read_batt)
   scan_sessions $t   # in plain mode too, so the panel can list them; they only count in Claude mode
   sleepnow_verify $t
+  checks_expire $t
   if (( NOCLAUDE )); then want=1
   elif (( ACTIVE > 0 )); then want=1 LAST_ACTIVE=$t
   elif (( LAST_ACTIVE > 0 && t - LAST_ACTIVE < GRACE )); then want=1

@@ -187,7 +187,7 @@ Only one eepy runs at a time (`zsystem flock` on a lock file, freed automaticall
 32. **API error or usage limit.** `StopFailure` marks it finished. Claude's auto-continue resumes when the Mac next wakes.
 33. **`/clear` or `/resume` inside a session.** The old state file is removed. The new session is picked up on its next event.
 34. **Old idle sessions open for days.** Finished; they never keep the Mac awake.
-35. **Claude Desktop app sessions.** Tracked only if a process named `claude` is found above the hook. Otherwise the hook writes nothing and logs it, so those sessions never keep the Mac awake.
+35. **Claude Desktop app sessions.** Tracked only if a process named `claude` is found above the hook. Otherwise the hook writes nothing to the session files and logs it, so those sessions never keep the Mac awake, and records the `process-name` self-check, which shows in the panel's red block for a day.
 36. **A second `eepy`** while one is running. Refuses and says one is already running.
 37. **Known limit: approve and walk.** The owner approves a long command and closes the lid within 2 minutes. Until that command completes, the session looks finished, so the Mac may sleep mid-command. The work resumes when it wakes.
 

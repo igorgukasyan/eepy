@@ -184,6 +184,20 @@ t_trigger() {
   is "$(trigger 0 310 57 battery 0 '?' '?')" "" range-unreadable-skipped
   is "$(trigger '?' 310 57 battery 0 10 40)" "FAILURE thermal pressure unreadable" unreadable-first
 }
+t_hook_check() { local d=$EEPY_HOME/checks out; NOW=1000
+  claude_pid() { }
+  out=$(print -r '{"hook_event_name":"UserPromptSubmit","session_id":"s2"}' | hook 2>&1); is "$out" "" still-silent
+  is "$(sed -n 4p $d/process-name)" "session s2: no claude process found" process-name-recorded
+  claude_pid() { print 4000 }; PS_LSTART=(4000 L1)
+  print -r '{"hook_event_name":"Stop","session_id":"s1"}' | hook
+  is "$(sed -n 4p $d/hook-fields)" "session s1: Stop without task info" hook-fields-recorded
+  check_fail sensors x
+  checks_expire 87399; [[ -e $d/process-name ]] || is gone kept not-yet-a-day
+  checks_expire 87400; [[ -e $d/process-name || -e $d/hook-fields ]] && is present removed day-old-cleared
+  [[ -e $d/sensors ]] || is gone kept other-records-untouched
+  loop_reset; lid No; NOW=1000; check_fail hook-fields y; NOW=87400; check_once
+  [[ -e $d/hook-fields ]] && is present removed check-once-expires
+}
 t_slept() { loop_reset; local p=$EEPY_HOME/sleepnow-pending
   l() { print -r -- "$(strftime '%Y-%m-%d %H:%M:%S' $1) +0100 $2" }
   NOW=1000; lid Yes; held Yes; release; is "$(<$p)" 1000 pending-written
