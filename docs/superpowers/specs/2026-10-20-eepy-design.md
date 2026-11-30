@@ -234,12 +234,12 @@ One plain-text log at `~/Library/Logs/eepy.log`. In a terminal, eepy shows a sta
 
 ## One-time setup (`eepy setup`) and `eepy uninstall`
 
-`setup` first checks that a sudoers rule and the watchdog job can be installed on this managed Mac. If security tooling blocks either, it stops and says so. It asks for the password once, is safe to run again, and does four things:
+`setup` first checks that `jq` is there (built into macOS 15 and later) and that a sudoers rule and the watchdog job can be installed on this managed Mac. If security tooling blocks either, it stops and says so. It asks for the password once, is safe to run again (running it from a newer version is how eepy is updated), and does four things:
 
-1. Links `eepy` into `~/.local/bin`.
+1. Copies `eepy` and `kitty.txt` into `~/.eepy/` and links that copy into `~/.local/bin`. The watchdog job and the hooks run the copy too, so moving or pulling the repo never changes what runs.
 2. Writes a sudoers rule allowing the owner, without a password, exactly `/usr/bin/pmset -a disablesleep 0`, `/usr/bin/pmset -a disablesleep 1` and `/usr/bin/pmset sleepnow`. It checks a temp copy with `visudo -cf`, then installs it with `install -m 440 -o root -g wheel` to `/etc/sudoers.d/eepy`. A broken sudoers file can lock out sudo, so it never writes there directly.
 3. Installs the watchdog plist as root-owned (`install -m 644 -o root -g wheel`) at `/Library/LaunchDaemons/local.eepy.watchdog.plist` and loads it into the system domain. It also removes the old user LaunchAgent (`~/Library/LaunchAgents/local.eepy.watchdog.plist`) if an earlier version installed one.
-4. Merges the hooks into `~/.claude/settings.json`. It backs the file up first, aborts without writing on any `jq` error, keeps every existing setting and hook, and adds no duplicates.
+4. Merges the hooks into `~/.claude/settings.json`. It backs the file up first, aborts without writing on any `jq` error, keeps every existing setting and hook, and adds no duplicates. Hooks left by an older install that ran `eepy` from the repo are removed.
 
 eepy always calls `sudo -n`, so it never prompts mid-run. At start it checks the rule with `sudo -k -n -l` for all three commands, so cached credentials can't hide a missing rule, and refuses to run if not. Setup confirms the rule the same way.
 

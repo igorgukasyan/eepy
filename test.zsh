@@ -540,8 +540,14 @@ t_uninstall_refuses() {   # Review Focus 5
   kill -KILL $p; wait $p 2>/dev/null
 }
 t_setup_fixes() {   # settings.json mode, failed release, foreign link, bad merge output
-  HOME=$(mktemp -d); mkdir -p $HOME/.claude; print -r '{"model":"opus"}' > $HOME/.claude/settings.json; chmod 600 $HOME/.claude/settings.json
+  HOME=$(mktemp -d); mkdir -p $HOME/.claude
+  print -r '{"model":"opus"}' | merge_hooks $EEPY_PATH > $HOME/.claude/settings.json   # an install from before the copy
+  chmod 600 $HOME/.claude/settings.json
   setup >/dev/null 2>&1; is $? 0 setup-ok
+  cmp -s $EEPY_HOME/eepy $EEPY_SRC && [[ -x $EEPY_HOME/eepy ]] || is missing copied installed-copy
+  cmp -s $EEPY_HOME/kitty.txt ${EEPY_SRC:h}/kitty.txt || is missing copied kitty-copied
+  [[ $HOME/.local/bin/eepy -ef $EEPY_HOME/eepy ]] || is other installed-copy link-to-installed-copy
+  is "$(jq -r '[.hooks[][].hooks[].command] | unique | join(" ")' $HOME/.claude/settings.json)" $EEPY_HOME/eepy hooks-run-installed-copy
   is "$(stat -f %Lp $HOME/.claude/settings.json)" 600 setup-keeps-mode
   local D=/Library/LaunchDaemons/local.eepy.watchdog.plist
   grep -q "^install -m 644 -o root -g wheel .* $D\$" $EEPY_HOME/calls || is missing called daemon-installed
