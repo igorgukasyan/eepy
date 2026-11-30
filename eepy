@@ -92,6 +92,7 @@ SHOW= LOG_N=0 PANEL_H=0 PANEL=() MOOD=idle THOUGHT= THOUGHT_MOOD=   # MOOD: the 
 # The kitty (kitty.txt, made by art/gen.py): KITTY holds every animation frame, KITTY_H lines each. The thought goes
 # in row KITTY_ROW between columns KITTY_A and KITTY_B (0-based). TICK picks the next frame; KLINES is the one drawn.
 KITTY=() KITTY_H=0 KITTY_ROW=0 KITTY_A=0 KITTY_B=0 TICK=0 KLINES=()
+CHECKS=()   # the red block of failed self-checks, drawn above the kitty
 
 # ---- Readers: thin wrappers over macOS commands ----
 read_lid() {
@@ -220,6 +221,51 @@ log() {
   return 0
 }
 
+read_macos() {
+  local v=$(sw_vers -productVersion 2>/dev/null)
+  print -r -- "${v:-?}"
+}
+
+# ---- Self-checks (docs/superpowers/specs/2026-11-30-eepy-self-checks-design.md) ----
+# Each failing check is a record $EEPY_HOME/checks/<name> of four lines: first seen, last seen (epoch seconds), the macOS
+# version when first seen, and a one-line detail. Written by eepy and by the hook, so never print here.
+check_fail() {   # check_fail <name> <detail>
+  local d=$EEPY_HOME/checks first os tmp
+  local -a L
+  [[ -r $d/$1 ]] && L=("${(@f)$(<$d/$1)}")
+  if [[ $L[1] == <-> ]]; then first=$L[1] os=$L[3]
+  else first=$(now) os=$(read_macos); log "CHECK FAILED: $1: $2"
+  fi
+  mkdir -p $d 2>/dev/null || return 0
+  tmp=$d/.tmp.$1.$$
+  print -r -- "$first"$'\n'"$(now)"$'\n'"$os"$'\n'"$2" > $tmp && mv -f $tmp $d/$1 || rm -f $tmp
+  return 0
+}
+
+check_pass() {   # check_pass <name>
+  [[ -e $EEPY_HOME/checks/$1 ]] || return 0
+  rm -f $EEPY_HOME/checks/$1
+  log "check passed: $1"
+}
+
+# checks_block: sets CHECKS to three red lines per record, in name order.
+checks_block() {
+  local f since doing
+  local -a L
+  CHECKS=()
+  for f in $EEPY_HOME/checks/*(N); do
+    L=("${(@f)$(<$f 2>/dev/null)}")
+    since='?'; [[ $L[1] == <-> ]] && since=$(strftime '%-d %b %H:%M' $L[1])
+    case ${f:t} in
+      sensors) doing='not keeping the Mac awake until this passes' ;;
+      hold|release|sleepnow) doing='retrying; see ~/Library/Logs/eepy.log' ;;
+      *) doing='still keeping the Mac awake; see ~/Library/Logs/eepy.log' ;;
+    esac
+    CHECKS+=($'\e[31m'" ▲ CHECK FAILED since $since, first seen on macOS ${L[3]:-?}"$'\e[0m'
+      $'\e[31m'"   $L[4]"$'\e[0m' $'\e[31m'"   $doing"$'\e[0m')
+  done
+}
+
 # bar <filled> <width>: a gauge such as ███░░
 bar() {
   local f=$(( $1 < 0 ? 0 : $1 > $2 ? $2 : $1 ))
@@ -305,6 +351,7 @@ panel() {
     fi
   done
   [[ -n $REPORT ]] || PANEL+=(' no Claude sessions')
+  checks_block
   return 0
 }
 
@@ -324,8 +371,9 @@ show() {
   PANEL_H=0
   if [[ $SHOW == panel && -z $1 ]]; then
     kitty
+    (( $#CHECKS )) && out+=${(F)CHECKS}$'\n'
     (( $#KLINES )) && out+=${(F)KLINES}$'\n'
-    out+=${(F)PANEL}$'\n'; PANEL_H=$(( $#KLINES + $#PANEL ))
+    out+=${(F)PANEL}$'\n'; PANEL_H=$(( $#CHECKS + $#KLINES + $#PANEL ))
   fi
   print -u1 -rn -- $out 2>/dev/null || true
 }

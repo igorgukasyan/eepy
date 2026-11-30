@@ -231,6 +231,7 @@ One plain-text log at `~/Library/Logs/eepy.log`. In a terminal, eepy shows a sta
 - **Every hold and release:** the `pmset` command, its result and the read-back value.
 - **Hooks:** one line per session state change, so a wrong "finished" can be traced.
 - **Stops and attended releases:** exactly one reason, labelled `TRIGGER` (reading and limit) or `FAILURE` (what failed and the error text). FAILURE covers unreadable sensors, failed releases, gaps, missing task info and every watchdog intervention. FAILURE means a bug or environment problem to fix.
+- **Self-checks:** `CHECK FAILED: <check>: <detail>` when a self-check first fails and `check passed: <check>` when it passes again (see `2026-11-30-eepy-self-checks-design.md`). While any check fails, a red block sits at the top of the panel.
 
 ## One-time setup (`eepy setup`) and `eepy uninstall`
 

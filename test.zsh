@@ -52,6 +52,7 @@ define_stubs() {
   }
   launchctl() { return ${AGENT_RC:-0} }
   read_displays() { print -r -- "${DISPLAYS:-0}" }
+  sw_vers() { print -r -- "${MACOS-27.0.1}" }
 }
 
 default_state() {
@@ -295,6 +296,29 @@ t_late_read_back() {   # the first SleepDisabled read just after pmset can still
   CALLS=(); held No; LATE='"SleepDisabled" = No'; : > $EEPY_HOME/late; hold; is $? 0 late-hold-ok
   is "${(j:|:)CALLS}" "-n /usr/bin/pmset -a disablesleep 1" late-hold-not-released
   grep -q FAILURE $EEPY_LOG && is logged "not logged" late-read-no-failure
+}
+
+t_checks() {
+  local d=$EEPY_HOME/checks
+  NOW=1000; check_fail sensors "battery temperature unreadable"
+  is "$(<$d/sensors)" $'1000\n1000\n27.0.1\nbattery temperature unreadable' record-written
+  is "$(grep -c 'CHECK FAILED: sensors: battery temperature unreadable' $EEPY_LOG)" 1 logged-once
+  NOW=1030; MACOS=28.0; check_fail sensors "battery temperature unreadable"
+  is "$(<$d/sensors)" $'1000\n1030\n27.0.1\nbattery temperature unreadable' keeps-first-seen-and-version
+  is "$(grep -c 'CHECK FAILED' $EEPY_LOG)" 1 not-logged-again
+  check_pass sensors; [[ -e $d/sensors ]] && is present removed passes
+  grep -qx '.* check passed: sensors' $EEPY_LOG || is missing logged pass-logged
+  check_pass sensors; is "$(grep -c 'check passed' $EEPY_LOG)" 1 pass-without-record-is-silent
+  check_fail sensors x; is "$(grep -c 'CHECK FAILED: sensors' $EEPY_LOG)" 2 flap
+  MACOS=27.0.1; NOW=1000; check_fail sensors "battery temperature unreadable"; checks_block
+  is $#CHECKS 3 three-lines
+  [[ $CHECKS[1] == $'\e[31m ▲ CHECK FAILED since '*$', first seen on macOS 28.0\e[0m' ]] || is "$CHECKS[1]" header block-header
+  is "$CHECKS[3]" $'\e[31m   not keeping the Mac awake until this passes\e[0m' block-doing
+  check_fail release "release failed: read back Yes"; checks_block; is $#CHECKS 6 two-records
+  is "$CHECKS[3]" $'\e[31m   retrying; see ~/Library/Logs/eepy.log\e[0m' release-doing
+  SHOW=panel KLINES=() PANEL=(a b); show >/dev/null; is $PANEL_H 8 height-counts-block
+  : > $d/sensors; checks_block; [[ $CHECKS[4] == *'since ?'* ]] || is "$CHECKS[4]" 'since ?' empty-record
+  check_fail sensors y; is "$(head -1 $d/sensors)" $NOW empty-record-rewritten
 }
 
 loop_reset() { HOLDING=0 LAST_CHECK=0 LAST_ACTIVE=0 END=0 NOCLAUDE=0 STOPPING= SUDO_RC=0 CALLS=()
