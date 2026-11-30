@@ -1,0 +1,8 @@
+name: test
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: macos-15   # jq ships with macOS 15; the self-check stubs sudo and pmset
+    steps:
+      - uses: actions/checkout@v4
+      - run: zsh test.zsh
