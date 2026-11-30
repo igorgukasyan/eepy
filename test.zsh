@@ -150,6 +150,10 @@ t_readers() {
   PMSET_BATT='';  is "$(read_batt)" "? ?" battery-unreadable
   OS_OUT='2 1';   is "$(read_os)" "2 1" os
   OS_OUT='';      is "$(read_os)" "? ?" os-unreadable
+  BATT_OUT='  "BatteryData" = {"MaximumTemperature"=40,"MinimumTemperature"=10,"Temperature"=3080}'
+  is "$(read_temp_range)" "10 40" lifetime-range
+  BATT_OUT='  "BatteryData" = {"MaximumTemperature"=40,"MinimumTemperature"=-3}'; is "$(read_temp_range)" "-3 40" negative-minimum
+  BATT_OUT='  "Temperature" = 3038'; is "$(read_temp_range)" "? ?" range-missing
 }
 
 t_trigger() {
@@ -171,6 +175,21 @@ t_trigger() {
   is "$(trigger '?' 3038 57 battery 0)" "FAILURE thermal pressure unreadable" uc22-thermal
   is "$(trigger 0 '?' 57 battery 0)"    "FAILURE battery temperature unreadable" uc22-temp
   is "$(trigger 0 3038 '?' '?' 0)"      "FAILURE battery level unreadable" uc22-batt
+  is "$(trigger 0 310 57 battery 0 10 40)"  "FAILURE battery temperature 3.1°C is outside the battery's lifetime range 10 to 40°C" range-low
+  is "$(trigger 0 4600 57 battery 0 10 40)" "FAILURE battery temperature 46.0°C is outside the battery's lifetime range 10 to 40°C" range-high
+  is "$(trigger 0 500 57 battery 0 10 40)"  "" range-edge-inside
+  is "$(trigger 1 4500 57 battery 0 10 40)" "TRIGGER battery temperature 45.00°C (limit 40.00°C)" range-then-heat
+  is "$(trigger 0 310 57 battery 0 '?' '?')" "" range-unreadable-skipped
+  is "$(trigger '?' 310 57 battery 0 10 40)" "FAILURE thermal pressure unreadable" unreadable-first
+}
+t_sensor_check() { loop_reset; lid No; NOW=1000; sess working
+  BATT_OUT=$'  "Temperature" = 310\n  "BatteryData" = {"MaximumTemperature"=40,"MinimumTemperature"=10}'
+  check_once; is $HOLDING 0 out-of-range-no-hold
+  is "$(sed -n 4p $EEPY_HOME/checks/sensors)" "battery temperature 3.1°C is outside the battery's lifetime range 10 to 40°C" recorded
+  BATT_OUT='  "Temperature" = 3038'; NOW=1030; check_once
+  [[ -e $EEPY_HOME/checks/sensors ]] && is present removed cleared
+  is $HOLDING 1 holds-again
+  OS_OUT=''; NOW=1060; check_once; is "$(sed -n 4p $EEPY_HOME/checks/sensors)" "thermal pressure unreadable" unreadable-recorded
 }
 t_decide() {
   #            holding attended want tripped gap timeup

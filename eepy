@@ -142,6 +142,14 @@ read_temp() {
   print -r -- "${t:-?}"
 }
 
+# Prints the battery's lifetime range "<min> <max>" in whole °C, from BatteryData, or "? ?".
+read_temp_range() {
+  local s=$(ioreg -lrn AppleSmartBattery 2>/dev/null) lo hi
+  [[ $s =~ '"MinimumTemperature"=(-?[0-9]+)' ]] && lo=$match[1]
+  [[ $s =~ '"MaximumTemperature"=(-?[0-9]+)' ]] && hi=$match[1]
+  [[ -n $lo && -n $hi ]] && print -r -- "$lo $hi" || print '? ?'
+}
+
 read_batt() {
   local s=$(pmset -g batt 2>/dev/null) pct src
   [[ $s =~ '([0-9]+)%' ]] && pct=$match[1]
@@ -154,12 +162,17 @@ read_batt() {
 
 # Prints one TRIGGER or FAILURE reason, or nothing. First matching rule wins.
 trigger() {
-  local th=$1 temp=$2 pct=$3 src=$4 lpm=$5
+  local th=$1 temp=$2 pct=$3 src=$4 lpm=$5 tmin=${6:-?} tmax=${7:-?}
   [[ $th == '?' ]] && { print "FAILURE thermal pressure unreadable"; return 0 }
   [[ $temp == '?' ]] && { print "FAILURE battery temperature unreadable"; return 0 }
   [[ $pct == '?' ]] && { print "FAILURE battery level unreadable"; return 0 }
   [[ $src == '?' ]] && { print "FAILURE power source unreadable"; return 0 }
   [[ $lpm == '?' && $LOWPOWER == 1 ]] && { print "FAILURE Low Power Mode unreadable"; return 0 }
+  # A reading outside the battery's own lifetime range (5°C margin) means the reading itself is wrong; no range, no check.
+  if [[ $tmin == (|-)<-> && $tmax == (|-)<-> ]] && (( temp < (tmin - 5) * 100 || temp > (tmax + 5) * 100 )); then
+    print "FAILURE battery temperature $((temp / 100)).$((temp % 100 / 10))°C is outside the battery's lifetime range ${tmin} to ${tmax}°C"
+    return 0
+  fi
   (( th >= THERMAL_MAX )) && { print "TRIGGER heat: thermal pressure $th (limit $THERMAL_MAX)"; return 0 }
   (( temp >= TEMP_MAX )) && { printf 'TRIGGER battery temperature %d.%02d°C (limit 40.00°C)\n' $((temp/100)) $((temp%100)); return 0 }
   [[ $src == battery ]] && (( pct <= FLOOR )) && { print "TRIGGER battery $pct% (floor $FLOOR%)"; return 0 }
@@ -737,7 +750,7 @@ uninstall() {
 
 # One pass of the spec's Behaviour. Returns 0 to carry on, 1 once eepy has stopped and released.
 check_once() {
-  local t prev elapsed gap=0 want=0 timeup=0 tripped=0 attended th lpm temp pct src reason tc s seen hn
+  local t prev elapsed gap=0 want=0 timeup=0 tripped=0 attended th lpm temp tmin tmax pct src reason tc s seen hn
   t=$(now)
   touch $EEPY_HOME/heartbeat
   prev=$HOLDING; HOLDING=$(read_held)
@@ -758,6 +771,7 @@ check_once() {
   attended=$(read_attended)
   read -r th lpm <<< $(read_os)
   temp=$(read_temp)
+  read -r tmin tmax <<< $(read_temp_range)
   read -r pct src <<< $(read_batt)
   scan_sessions $t   # in plain mode too, so the panel can list them; they only count in Claude mode
   if (( NOCLAUDE )); then want=1
@@ -765,8 +779,9 @@ check_once() {
   elif (( LAST_ACTIVE > 0 && t - LAST_ACTIVE < GRACE )); then want=1
   fi
   (( END > 0 && t >= END )) && timeup=1
-  reason=$(trigger $th $temp $pct $src $lpm)
+  reason=$(trigger $th $temp $pct $src $lpm $tmin $tmax)
   [[ -n $reason ]] && tripped=1
+  if [[ $reason == FAILURE* ]]; then check_fail sensors "${reason#FAILURE }"; else check_pass sensors; fi
   case $(decide $HOLDING $attended $want $tripped $gap $timeup) in
     hold) hold; HOLDING=$(read_held) ;;
     release) log "released: no active sessions"; release; HOLDING=$(read_held) ;;
