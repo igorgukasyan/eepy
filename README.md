@@ -47,7 +47,9 @@ eepy --no-claude      # plain mode: hold until stopped, ignoring Claude
 eepy --battery 10     # battery floor 10% instead of 20%
 ```
 
-Stop it with Ctrl-C. `eepy --help` prints every option. Defaults and the kitty's thoughts are at the top of the `eepy` script.
+Stop it with Ctrl-C. `eepy --help` prints every option.
+
+Pressing Esc in Claude Code tells eepy nothing, so that session counts as working for up to an hour. After an Esc, send any short message or `/exit` before closing the lid. Defaults and the kitty's thoughts are at the top of the `eepy` script.
 
 The log is at `~/Library/Logs/eepy.log`. Every hold, release and sleep is written there with its reason.
 
