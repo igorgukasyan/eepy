@@ -23,7 +23,6 @@ INTERVAL=30           # seconds between checks; keep well under HEARTBEAT_MAX (9
 typeset -ga THOUGHTS=(
   working  "mimimi meaow meow mewoow"
   working  "i am death"
-  working  "missing Chitresh"
   working  "baby Claude, keep working"
   working  "the panopticon has whiskers"
   working  "i'm cute so you won't ask"
