@@ -177,8 +177,10 @@ t_trigger() {
   is "$(trigger '?' 3038 57 battery 0)" "FAILURE thermal pressure unreadable" uc22-thermal
   is "$(trigger 0 '?' 57 battery 0)"    "FAILURE battery temperature unreadable" uc22-temp
   is "$(trigger 0 3038 '?' '?' 0)"      "FAILURE battery level unreadable" uc22-batt
-  is "$(trigger 0 310 57 battery 0 10 40)"  "FAILURE battery temperature 3.1°C is outside the battery's lifetime range 10 to 40°C" range-low
-  is "$(trigger 0 4600 57 battery 0 10 40)" "FAILURE battery temperature 46.0°C is outside the battery's lifetime range 10 to 40°C" range-high
+  is "$(trigger 0 310 57 battery 0 10 40)"  "FAILURE battery temp 3.1°C outside lifetime range 10 to 40°C" range-low
+  is "$(trigger 0 4600 57 battery 0 10 40)" "FAILURE battery temp 46.0°C outside lifetime range 10 to 40°C" range-high
+  is "$(trigger 0 3000 57 battery 0 0 0)"       "" range-zeroed-skipped
+  is "$(trigger 0 3000 57 battery 0 1000 4000)" "" range-implausible-skipped
   is "$(trigger 0 500 57 battery 0 10 40)"  "" range-edge-inside
   is "$(trigger 1 4500 57 battery 0 10 40)" "TRIGGER battery temperature 45.00°C (limit 40.00°C)" range-then-heat
   is "$(trigger 0 310 57 battery 0 '?' '?')" "" range-unreadable-skipped
@@ -217,8 +219,22 @@ t_slept() { loop_reset; local p=$EEPY_HOME/sleepnow-pending
   [[ -e $p ]] && is present removed log-unreadable-not-reread
   print 5000 > $p; PMSET_LOG="$(l 4000 x)"$'\n'"$(l 5010 "Sleep  Entering Sleep state due to 'Software Sleep pid=3'")"
   NOW=5100; check_once; [[ -e $p ]] && is present removed check-once-verifies
+  print 6000 > $p; PMSET_LOG="$(l 5000 x)"$'\n'"$(l 6005 'Sleep  Entered sleep (new wording)')"; sleepnow_verify 6100
+  [[ "$(sed -n 4p $EEPY_HOME/checks/slept)" == 'could not read pmset -g log'* ]] || is "$(sed -n 4p $EEPY_HOME/checks/slept)" 'could not read…' wording-changed
   rm -f $p; NOW=$EPOCHSECONDS; touch -t $(date -r $((NOW - 100)) +%Y%m%d%H%M.%S) $EEPY_HOME/heartbeat
   held Yes; lid Yes; watchdog; [[ -e $p ]] || is missing written watchdog-sleepnow-pending
+}
+t_block_drawn() { loop_reset; lid Yes; NOW=990; sess working; HOLDING=1; held Yes; END=1000
+  check_once                         # an ordinary check fills PANEL
+  SUDO_RC=1; NOW=1000; check_once    # time limit with the lid closed: stopping, and the release fails
+  [[ -e $EEPY_HOME/checks/release ]] || is missing recorded stop-release-recorded
+  SHOW=panel LOG_N=$(wc -l < $EEPY_LOG) PANEL_H=0; show > $EEPY_HOME/o
+  local -a o; o=("${(@f)$(<$EEPY_HOME/o)}")
+  [[ $o[1] == $'\e[31m ▲ CHECK FAILED since '* ]] || is "$o[1]" "red header" block-drawn-while-stopping
+  is $PANEL_H $#o height-matches-printed-lines
+  check_fail hold "hold failed: read back Yes, sudo: ${(l:80::x:)}"; checks_block
+  local s=${${CHECKS[2]#$'\e[31m'}%$'\e[0m'}
+  (( $#s <= 65 )) && [[ $s == *… ]] || is "$#s $s" '<= 65, ending …' long-detail-cut
 }
 t_power_check() { loop_reset; local d=$EEPY_HOME/checks
   held Yes; SUDO_RC=1; release; [[ -e $d/release ]] || is missing recorded release-recorded
@@ -232,7 +248,8 @@ t_power_check() { loop_reset; local d=$EEPY_HOME/checks
 t_sensor_check() { loop_reset; lid No; NOW=1000; sess working
   BATT_OUT=$'  "Temperature" = 310\n  "BatteryData" = {"MaximumTemperature"=40,"MinimumTemperature"=10}'
   check_once; is $HOLDING 0 out-of-range-no-hold
-  is "$(sed -n 4p $EEPY_HOME/checks/sensors)" "battery temperature 3.1°C is outside the battery's lifetime range 10 to 40°C" recorded
+  is "$(sed -n 4p $EEPY_HOME/checks/sensors)" "battery temp 3.1°C outside lifetime range 10 to 40°C" recorded
+  (( ${#PANEL[3]} <= 65 )) || is ${#PANEL[3]} '<= 65' paused-reason-fits-panel
   BATT_OUT='  "Temperature" = 3038'; NOW=1030; check_once
   [[ -e $EEPY_HOME/checks/sensors ]] && is present removed cleared
   is $HOLDING 1 holds-again

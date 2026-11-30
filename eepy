@@ -168,9 +168,11 @@ trigger() {
   [[ $pct == '?' ]] && { print "FAILURE battery level unreadable"; return 0 }
   [[ $src == '?' ]] && { print "FAILURE power source unreadable"; return 0 }
   [[ $lpm == '?' && $LOWPOWER == 1 ]] && { print "FAILURE Low Power Mode unreadable"; return 0 }
-  # A reading outside the battery's own lifetime range (5°C margin) means the reading itself is wrong; no range, no check.
-  if [[ $tmin == (|-)<-> && $tmax == (|-)<-> ]] && (( temp < (tmin - 5) * 100 || temp > (tmax + 5) * 100 )); then
-    print "FAILURE battery temperature $((temp / 100)).$((temp % 100 / 10))°C is outside the battery's lifetime range ${tmin} to ${tmax}°C"
+  # A reading outside the battery's own lifetime range (5°C margin) means the reading itself is wrong. No range, or one
+  # that can't be a real battery's (outside -20 to 80°C, or min not below max), means no check: never a false failure.
+  if [[ $tmin == (|-)<-> && $tmax == (|-)<-> ]] && (( tmin >= -20 && tmax <= 80 && tmin < tmax )) &&
+     (( temp < (tmin - 5) * 100 || temp > (tmax + 5) * 100 )); then
+    print "FAILURE battery temp $((temp / 100)).$((temp % 100 / 10))°C outside lifetime range ${tmin} to ${tmax}°C"
     return 0
   fi
   (( th >= THERMAL_MAX )) && { print "TRIGGER heat: thermal pressure $th (limit $THERMAL_MAX)"; return 0 }
@@ -273,9 +275,10 @@ checks_expire() {
   return 0
 }
 
-# checks_block: sets CHECKS to three red lines per record, in name order.
+# checks_block: sets CHECKS to three red lines per record, in name order, each cut to the panel's 65 columns (a longer
+# line wraps and breaks the redraw).
 checks_block() {
-  local f since doing
+  local f since doing s
   local -a L
   CHECKS=()
   for f in $EEPY_HOME/checks/*(N); do
@@ -286,8 +289,10 @@ checks_block() {
       hold|release|sleepnow) doing='retrying; see ~/Library/Logs/eepy.log' ;;
       *) doing='still keeping the Mac awake; see ~/Library/Logs/eepy.log' ;;
     esac
-    CHECKS+=($'\e[31m'" ▲ CHECK FAILED since $since, first seen on macOS ${L[3]:-?}"$'\e[0m'
-      $'\e[31m'"   $L[4]"$'\e[0m' $'\e[31m'"   $doing"$'\e[0m')
+    for s in " ▲ CHECK FAILED since $since, first seen on macOS ${L[3]:-?}" "   $L[4]" "   $doing"; do
+      (( $#s > 65 )) && s="${s[1,64]}…"
+      CHECKS+=($'\e[31m'$s$'\e[0m')
+    done
   done
 }
 
@@ -376,7 +381,6 @@ panel() {
     fi
   done
   [[ -n $REPORT ]] || PANEL+=(' no Claude sessions')
-  checks_block
   return 0
 }
 
@@ -395,6 +399,7 @@ show() {
   done
   PANEL_H=0
   if [[ $SHOW == panel && -z $1 ]]; then
+    checks_block   # here, not in panel(): a stopping eepy skips panel() but must still show a failed release
     kitty
     (( $#CHECKS )) && out+=${(F)CHECKS}$'\n'
     (( $#KLINES )) && out+=${(F)KLINES}$'\n'
@@ -592,9 +597,9 @@ sleepnow_verify() {
     -v b="$(strftime '%Y-%m-%d %H:%M:%S' $(( p + 60 )))" '
     /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9]/ {
       t = substr($0, 1, 19); if (!n++) oldest = t
-      if (t >= a && t <= b && /Entering Sleep state/) found = 1
+      if (/Entering Sleep state/) { s++; if (t >= a && t <= b) found = 1 }
     }
-    END { if (!n) print "none"; else if (a < oldest) print "old"; else if (found) print "slept"; else print "awake" }')
+    END { if (!n || !s) print "none"; else if (a < oldest) print "old"; else if (found) print "slept"; else print "awake" }')
   case $r in
     none) check_fail slept "could not read pmset -g log to verify sleepnow at $at" ;;
     slept) check_pass slept ;;

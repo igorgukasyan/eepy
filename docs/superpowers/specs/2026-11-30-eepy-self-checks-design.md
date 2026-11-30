@@ -1,7 +1,7 @@
 # eepy self-checks: design
 
 Date: 2026-11-30
-Status: agreed with the owner in conversation; waiting for the owner's approval of this document
+Status: approved by the owner on 2026-11-30; built on branch `eepy-self-checks`
 
 ## Intent
 
@@ -63,8 +63,8 @@ Checked on the owner's Mac on 2026-11-30 (macOS 27.0.1, Claude Code 2.1.332).
 
 1. **Sensors.**
    - Every `FAILURE` reason from `trigger()` (an unreadable sensor) is recorded as a failed check. eepy already won't hold in that case; nothing else changes.
-   - New: the battery temperature must lie within the battery's lifetime range, with a 5°C margin: `MinimumTemperature - 5` to `MaximumTemperature + 5`. Outside it, `trigger()` returns a `FAILURE` reason (for example `FAILURE battery temperature 3.1°C is outside the battery's lifetime range 10 to 40°C`), checked before the heat and battery triggers. eepy won't hold.
-   - If the lifetime values can't be read, the range part is skipped, not failed.
+   - New: the battery temperature must lie within the battery's lifetime range, with a 5°C margin: `MinimumTemperature - 5` to `MaximumTemperature + 5`. Outside it, `trigger()` returns a `FAILURE` reason (for example `FAILURE battery temp 3.1°C outside lifetime range 10 to 40°C`, short enough for the 65-column panel), checked before the heat and battery triggers. eepy won't hold.
+   - If the lifetime values can't be read, or can't belong to a real battery (outside -20 to 80°C, or the minimum not below the maximum), the range part is skipped, not failed.
    - The check passes again once a check finds no `FAILURE` reason.
 2. **`sleepnow` really slept the Mac.**
    - After each `sleepnow` that `release()` logs as `sleepnow (unattended)`, it writes the time to `~/.eepy/sleepnow-pending`. Because this lives in `release()`, a `sleepnow` from the watchdog is verified too, at eepy's next check or start.
@@ -94,6 +94,7 @@ Shown at the very top, above the kitty, in red, while any record exists in `~/.e
 ```
 
 - The last line says what eepy is doing: `not keeping the Mac awake until this passes` for check 1, `still keeping the Mac awake; see ~/Library/Logs/eepy.log` for checks 2 and 3, and `retrying; see ~/Library/Logs/eepy.log` for check 4.
+- Each line is cut to the panel's 65 columns with `…`, since a longer line wraps and breaks the redraw. The block is rebuilt on every redraw, so it also shows while eepy is stopping.
 - In plain mode (not a terminal), the `CHECK FAILED` and `check passed` log lines are the output.
 
 ### Tests
