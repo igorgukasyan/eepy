@@ -81,6 +81,7 @@ RUNNING_STATUSES="running pending"  # background_tasks statuses that count as st
 EEPY_HOME=${EEPY_HOME:-$HOME/.eepy}
 EEPY_LOG=${EEPY_LOG:-$HOME/Library/Logs/eepy.log}
 EEPY_PATH=${${(%):-%x}:A}
+EEPY_BIN=$EEPY_HOME/eepy   # setup's copy of eepy, which the command link, hooks and watchdog job run
 DAEMON_PLIST=/Library/LaunchDaemons/local.eepy.watchdog.plist
 
 # ---- Loop state (epoch seconds; END=0 means no limit; LOCK_FD is set once this eepy holds the lock) ----
@@ -606,12 +607,17 @@ setup_fail() {   # setup_fail <step number, 0 for preparation> <what failed>
 }
 
 setup() {
-  local me=$EEPY_PATH tmp args settings=$HOME/.claude/settings.json
+  local me=$EEPY_BIN tmp args settings=$HOME/.claude/settings.json f
   local plist=$HOME/Library/LaunchAgents/local.eepy.watchdog.plist i   # plist: the old user agent, only removed
   local -a sets=("-a disablesleep 0" "-a disablesleep 1" "sleepnow")
   (( EUID == 0 )) && { print -u2 "eepy setup: run it as your own user, not as root; nothing was changed"; return 1 }
+  command -v jq >/dev/null || { print -u2 "eepy setup: needs jq, built into macOS 15 and later; nothing was changed"; return 1 }
   mkdir -p $EEPY_HOME || { setup_fail 0 "cannot create $EEPY_HOME"; return 1 }
   lock_free || { print -u2 "eepy is running; stop it first"; return 1 }
+  for f in $EEPY_PATH ${EEPY_PATH:h}/kitty.txt; do   # a copy, so moving or pulling the repo can't change what runs
+    tmp=$EEPY_HOME/.tmp.${f:t}
+    cp -p $f $tmp && mv -f $tmp $EEPY_HOME/${f:t} || { rm -f $tmp; setup_fail 0 "cannot copy ${f:t} to $EEPY_HOME"; return 1 }
+  done
   sudo -v || { setup_fail 1 "sudo -v"; return 1 }
   tmp=$(mktemp) || { setup_fail 2 "cannot make a temp file"; return 1 }
   sudoers_text $USER > $tmp
@@ -642,18 +648,21 @@ setup() {
   else
     backup="(none, the file did not exist)"
   fi
-  merged=$(print -r -- $json | merge_hooks $me) || { setup_fail 5 "settings.json is not valid JSON; it was not changed"; return 1 }
+  # unmerge first: an install from before the copy has hooks that run eepy from the repo
+  merged=$(print -r -- $json | unmerge_hooks $EEPY_PATH | merge_hooks $me) ||
+    { setup_fail 5 "settings.json is not valid JSON; it was not changed"; return 1 }
   write_settings $settings $merged || { setup_fail 5 "writing settings.json"; return 1 }
   print "eepy is set up:
   sudoers rule   /etc/sudoers.d/eepy
   watchdog job   $DAEMON_PLIST
-  command        ~/.local/bin/eepy -> $me
+  command        ~/.local/bin/eepy -> $me (copied from $EEPY_PATH)
   hooks          merged into $settings (backup: $backup)
+To update eepy later, run setup again from the new version.
 Start a new Claude Code session for the hooks to take effect, then run: eepy"
 }
 
 uninstall() {
-  local me=$EEPY_PATH tmp json out backup settings=$HOME/.claude/settings.json
+  local me=$EEPY_BIN tmp json out backup settings=$HOME/.claude/settings.json
   local plist=$HOME/Library/LaunchAgents/local.eepy.watchdog.plist
   (( EUID == 0 )) && { print -u2 "eepy uninstall: run it as your own user, not as root; nothing was changed"; return 1 }
   lock_free || { print -u2 "eepy is running; stop it first"; return 1 }
