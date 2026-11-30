@@ -338,7 +338,9 @@ Check these during the build:
 5. `PostToolUse` fires after an approved tool and for sub-agent tool calls.
    - Result: confirmed. Sub-agent tool calls fire `PostToolUse` carrying `agent_id` and `agent_type`; the parent's own calls carry neither.
 6. `idle_prompt` fires after an Esc interrupt.
+   - Result: no (2026-11-30, Claude Code in a terminal). After Esc mid-reply at about 14:14:12, no hook fired at all in the next 4 minutes: no `Stop`, no `Notification`. The session stays `working`, so eepy keeps holding until that session's next prompt, its `SessionEnd`, or the 1 h session cap. Safety stops still apply. Claude Code (2.1.332) has no signal for this: its hooks reference says `Stop` "does not run if the stoppage occurred due to a user interrupt", cancelling a tool does not fire `PostToolUseFailure`, `idle_prompt` only follows a finished reply with no typing since, and the transcript is not written until the next prompt. Known limit; the README tells the owner to send a message or `/exit` after an Esc.
 7. Whether `permission_prompt` fires immediately or after a delay.
+   - Result: after a delay of about 6 s (2026-11-30: the prompt appeared at 14:12:27, `finished (Notification)` at 14:12:33).
 8. Whether `disablesleep` survives a reboot. Not tested on purpose; the watchdog covers it either way.
 10. How long the `ioreg` read-back takes to show a change after `pmset`.
    - Result: from the owner's log (21 Oct to 27 Nov 2026), 3 of 221 releases read back the old value on the first read and the new one on the next. `hold` and `release` now re-read up to 5 times, 0.2 s apart, before logging a failure.
