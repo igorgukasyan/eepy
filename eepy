@@ -446,13 +446,24 @@ hook() {
   return 0
 }
 
+# settled <0|1>: SleepDisabled now and then reads back the old value just after pmset (3 of 221 releases on the
+# owner's Mac), so re-read up to 5 times, 0.2 s apart, before calling a hold or release failed.
+settled() {
+  local i
+  for (( i = 0; i < 5; i++ )); do
+    (( i )) && sleep 0.2
+    [[ $(read_held) == $1 ]] && return 0
+  done
+  return 1
+}
+
 # The only two functions that change the power setting. Callers re-read read_held; they never trust the return value.
 # sudo's stderr goes to $e: if the err file cannot be opened, zsh would skip the command, so fall back to /dev/null.
 hold() {
   local why e=$EEPY_HOME/err
   mkdir -p $EEPY_HOME; { : >$e } 2>/dev/null || e=/dev/null
   sudo -n /usr/bin/pmset -a disablesleep 1 2>$e
-  if [[ $(read_held) == 1 ]]; then
+  if settled 1; then
     log "hold: disablesleep 1, read back Yes"
     return 0
   fi
@@ -466,7 +477,7 @@ release() {
   local ok=0 why e=$EEPY_HOME/err
   mkdir -p $EEPY_HOME; { : >$e } 2>/dev/null || e=/dev/null
   sudo -n /usr/bin/pmset -a disablesleep 0 2>$e
-  [[ $(read_held) == 0 ]] && ok=1
+  settled 0 && ok=1
   if (( ok )); then
     log "release: disablesleep 0, read back No"
   else

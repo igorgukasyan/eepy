@@ -340,7 +340,7 @@ Check these during the build:
 7. Whether `permission_prompt` fires immediately or after a delay.
 8. Whether `disablesleep` survives a reboot. Not tested on purpose; the watchdog covers it either way.
 10. How long the `ioreg` read-back takes to show a change after `pmset`.
-   - Result: deferred to the owner session (Task 11).
+   - Result: from the owner's log (21 Oct to 27 Nov 2026), 3 of 221 releases read back the old value on the first read and the new one on the next. `hold` and `release` now re-read up to 5 times, 0.2 s apart, before logging a failure.
 11. External display detection. The `IOMobileFramebufferShim` `external` flag is not usable: it reports 2 with no monitor attached. `system_profiler SPDisplaysDataType` takes about 0.2 s.
 9. The battery `Temperature` unit (assumed hundredths of °C).
    - Result: deferred to the owner session (Task 11).
