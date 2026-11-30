@@ -324,10 +324,11 @@ Changed during the owner session (2026-10-21):
 Check these first, before building on them:
 
 1. Security tooling allows the sudoers rule and the watchdog job.
+   - Result: on the owner's company-managed Mac, setup succeeded and the rule and job have run since 2026-10-21 without being blocked.
 2. `sudo -n /usr/bin/pmset sleepnow` works with the lid closed and puts the Mac to sleep; releasing alone does not.
-   - Result: deferred to the owner session (Task 11).
+   - Result: confirmed from the logs on 2026-11-30. On 2026-11-26 eepy logged `sleepnow (unattended)` at 11:23:15 and 17:32:43, and `pmset -g log` shows "Entering Sleep state due to 'Software Sleep'" 5 s after each.
 3. Hooks in exec form: the config syntax, that the parent is the Claude process, and its process name in the terminal and the VS Code extension.
-   - Result: exec form `{"type":"command","command":"<abs path>","args":[]}` works. The hook's parent `comm` is `claude` (checked with `claude -p` only; interactive terminal and VS Code extension not yet checked).
+   - Result: exec form `{"type":"command","command":"<abs path>","args":[]}` works. The hook's parent `comm` is `claude` with `claude -p`, in VS Code's built-in terminal and in Ghostty (checked 2026-11-30: all 9 tracked sessions). The VS Code extension's chat panel is not checked; the owner doesn't use it. Open: on 2026-11-06 four hooks from session `9283eb46`, which had worked from a terminal the day before, were ignored with `no claude process found`; the cause is unknown.
 
 Check these during the build:
 
@@ -342,9 +343,11 @@ Check these during the build:
    - Result: from the owner's log (21 Oct to 27 Nov 2026), 3 of 221 releases read back the old value on the first read and the new one on the next. `hold` and `release` now re-read up to 5 times, 0.2 s apart, before logging a failure.
 11. External display detection. The `IOMobileFramebufferShim` `external` flag is not usable: it reports 2 with no monitor attached. `system_profiler SPDisplaysDataType` takes about 0.2 s.
 9. The battery `Temperature` unit (assumed hundredths of °C).
-   - Result: deferred to the owner session (Task 11).
+   - Result: the scale is confirmed (2026-11-30). The hottest reading in the log is 33.0°C; read as tenths of a kelvin it would be 57°C, above the battery's own lifetime `MaximumTemperature` of 40. Not yet compared with an outside reading such as iStat Menus.
 12. `pmset displaysleepnow` locks the screen with the lid closed while `disablesleep` is 1 (this Mac's lock delay reads "immediate").
    - Result: confirmed by the owner on 2026-11-05: closing the lid while holding showed the lock screen on reopening.
+13. The watchdog releases a hold left behind by a killed eepy.
+   - Result: confirmed on 2026-11-30 with the lid open. `eepy --no-claude` held at 13:36:26 and was killed with `kill -9` at 13:36:36, with `SleepDisabled` still `Yes`. The watchdog logged `FAILURE watchdog: heartbeat 131s old` at 13:38:37 and released, read back `No`.
 
 Pre-flight results (Task 1):
 
