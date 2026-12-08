@@ -39,7 +39,7 @@ define_stubs() {
   pmset() {
     [[ "$*" == *"-g batt"* ]] && print -r -- "$PMSET_BATT"
     [[ "$*" == "-g log" ]] && { print -r -- "pmset -g log" >> $EEPY_HOME/calls; print -r -- "$PMSET_LOG" }
-    [[ $1 == displaysleepnow ]] && CALLS+=("pmset $*")
+    [[ $1 == displaysleepnow ]] && { CALLS+=("pmset $*"); return ${LOCK_RC:-0} }
     return 0
   }
   osascript() { print -r -- "$OS_OUT" }
@@ -244,6 +244,9 @@ t_power_check() { loop_reset; local d=$EEPY_HOME/checks
   lid Yes; SLEEPNOW_RC=1; release; [[ -e $d/sleepnow ]] || is missing recorded sleepnow-recorded
   [[ -e $d/release ]] && is present absent release-ok-while-sleepnow-fails
   SLEEPNOW_RC=; release; [[ -e $d/sleepnow ]] && is present removed sleepnow-cleared
+  HOLDING=1 SEEN=; lid No; lock_check 1; lid Yes; LOCK_RC=1; lock_check 0
+  is "$(sed -n 4p $d/lock)" "screen lock failed: pmset displaysleepnow" lock-recorded
+  LOCK_RC=; lid No; lock_check 1; lid Yes; lock_check 0; [[ -e $d/lock ]] && is present removed lock-cleared
 }
 t_sensor_check() { loop_reset; lid No; NOW=1000; sess working
   BATT_OUT=$'  "Temperature" = 310\n  "BatteryData" = {"MaximumTemperature"=40,"MinimumTemperature"=10}'
@@ -254,6 +257,9 @@ t_sensor_check() { loop_reset; lid No; NOW=1000; sess working
   [[ -e $EEPY_HOME/checks/sensors ]] && is present removed cleared
   is $HOLDING 1 holds-again
   OS_OUT=''; NOW=1060; check_once; is "$(sed -n 4p $EEPY_HOME/checks/sensors)" "thermal pressure unreadable" unreadable-recorded
+  OS_OUT='0 0' LID_OUT=''; NOW=1090; check_once; is "$(sed -n 4p $EEPY_HOME/checks/lid)" "lid state unreadable" lid-recorded
+  lid No; DISPLAYS='?'; NOW=1120; check_once; is "$(sed -n 4p $EEPY_HOME/checks/lid)" "monitor count unreadable" monitors-recorded
+  DISPLAYS=0; NOW=1150; check_once; [[ -e $EEPY_HOME/checks/lid ]] && is present removed lid-cleared
 }
 t_decide() {
   #            holding attended want tripped gap timeup

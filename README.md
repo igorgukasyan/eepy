@@ -53,6 +53,8 @@ Pressing Esc in Claude Code tells eepy nothing, so that session counts as workin
 
 The log is at `~/Library/Logs/eepy.log`. Every hold, release and sleep is written there with its reason.
 
+eepy also checks itself all the time: its sensors, its power commands, that each sleep really happened and that Claude Code's hooks still reach it. If a macOS or Claude Code update breaks one of these, a red `CHECK FAILED` block sits at the top of the panel until it passes again.
+
 ## Development
 
 ```sh

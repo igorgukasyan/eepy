@@ -66,6 +66,7 @@ Checked on the owner's Mac on 2026-11-30 (macOS 27.0.1, Claude Code 2.1.332).
    - New: the battery temperature must lie within the battery's lifetime range, with a 5°C margin: `MinimumTemperature - 5` to `MaximumTemperature + 5`. Outside it, `trigger()` returns a `FAILURE` reason (for example `FAILURE battery temp 3.1°C outside lifetime range 10 to 40°C`, short enough for the 65-column panel), checked before the heat and battery triggers. eepy won't hold.
    - If the lifetime values can't be read, or can't belong to a real battery (outside -20 to 80°C, or the minimum not below the maximum), the range part is skipped, not failed.
    - The check passes again once a check finds no `FAILURE` reason.
+   - The lid state and monitor count get their own record, `lid` (`lid state unreadable`, `monitor count unreadable`). eepy already treats an unreadable value as lid closed with no monitor, so any doubt still ends in sleep; the record makes it visible. It clears at the next check that reads both.
 2. **`sleepnow` really slept the Mac.**
    - After each `sleepnow` that `release()` logs as `sleepnow (unattended)`, it writes the time to `~/.eepy/sleepnow-pending`. Because this lives in `release()`, a `sleepnow` from the watchdog is verified too, at eepy's next check or start.
    - On a later check (or the next start, if eepy exited), once that time is more than 60 s old, eepy reads `pmset -g log` once and looks for a `Sleep` / `Entering Sleep state` line within 60 s after it.
@@ -78,7 +79,7 @@ Checked on the owner's Mac on 2026-11-30 (macOS 27.0.1, Claude Code 2.1.332).
    - The check passes 24 h after it was last seen.
    - This changes main-spec use case 35 (Claude desktop app sessions): a desktop session with no `claude` process above the hook now also shows as a failed check.
 4. **Power commands.**
-   - Each `FAILURE hold failed`, `FAILURE release failed` and `FAILURE sleepnow failed` is also recorded as a failed check, one record per command (`hold`, `release`, `sleepnow`).
+   - Each `FAILURE hold failed`, `FAILURE release failed`, `FAILURE sleepnow failed` and `FAILURE lock: pmset displaysleepnow failed` is also recorded as a failed check, one record per command (`hold`, `release`, `sleepnow`, `lock`). A failed `lock` means a held Mac with its lid closed was not locked.
    - eepy's behaviour doesn't change: a failed hold means no hold, a failed release is retried at every check, and `sleepnow` is tried again at the next release.
    - Each record clears when that command next succeeds.
    - This is the check an update to `sudo` or `pmset` would trip, and a failed release is the most dangerous failure eepy has: the Mac can't sleep.
@@ -93,7 +94,7 @@ Shown at the very top, above the kitty, in red, while any record exists in `~/.e
    not keeping the Mac awake until this passes
 ```
 
-- The last line says what eepy is doing: `not keeping the Mac awake until this passes` for check 1, `still keeping the Mac awake; see ~/Library/Logs/eepy.log` for checks 2 and 3, and `retrying; see ~/Library/Logs/eepy.log` for check 4.
+- The last line says what eepy is doing: `not keeping the Mac awake until this passes` for check 1, `still keeping the Mac awake; see ~/Library/Logs/eepy.log` for checks 2 and 3, `lid` and `lock`, and `retrying; see ~/Library/Logs/eepy.log` for `hold`, `release` and `sleepnow`.
 - Each line is cut to the panel's 65 columns with `…`, since a longer line wraps and breaks the redraw. The block is rebuilt on every redraw, so it also shows while eepy is stopping.
 - In plain mode (not a terminal), the `CHECK FAILED` and `check passed` log lines are the output.
 
@@ -126,6 +127,7 @@ Shown at the very top, above the kitty, in red, while any record exists in `~/.e
 2. `sleepnow` verification: a 60 s window, run only when a `sleepnow` is pending.
 3. Every `no claude process found` counts as a failed check, because the desktop app was used once, months before eepy existed. The one TypeScript Agent SDK session on record (15 Sep) also predates eepy, and `claude -p` script sessions since then were tracked normally.
 4. Failed power commands (check 4) are added to what the conversation agreed, as a red-block check that doesn't change eepy's behaviour.
+5. After the final review, with the owner's "make the most sensible decisions": an unreadable lid or monitor count (`lid`) and a failed screen lock (`lock`) are recorded too. Both are the same kind of silent breakage as the battery temperature in 2026-11; neither changes eepy's behaviour.
 
 ## Left to the builder
 

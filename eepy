@@ -615,8 +615,8 @@ lock_check() {
   local lid=$(read_lid) w=unattended
   (( $1 )) && w=attended
   if (( HOLDING )) && [[ -n $SEEN && "$lid $1" != $SEEN && $lid != open ]]; then
-    if pmset displaysleepnow 2>/dev/null; then log "lock: lid $lid, $w, while holding; display put to sleep"
-    else log "FAILURE lock: pmset displaysleepnow failed"
+    if pmset displaysleepnow 2>/dev/null; then log "lock: lid $lid, $w, while holding; display put to sleep"; check_pass lock
+    else log "FAILURE lock: pmset displaysleepnow failed"; check_fail lock "screen lock failed: pmset displaysleepnow"
     fi
   fi
   SEEN="$lid $1"
@@ -804,7 +804,7 @@ uninstall() {
 
 # One pass of the spec's Behaviour. Returns 0 to carry on, 1 once eepy has stopped and released.
 check_once() {
-  local t prev elapsed gap=0 want=0 timeup=0 tripped=0 attended th lpm temp tmin tmax pct src reason tc s seen hn
+  local t prev elapsed gap=0 want=0 timeup=0 tripped=0 attended th lpm temp tmin tmax pct src reason tc s seen hn lid d u
   t=$(now)
   touch $EEPY_HOME/heartbeat
   prev=$HOLDING; HOLDING=$(read_held)
@@ -822,7 +822,10 @@ check_once() {
   elapsed=$(( t - LAST_CHECK ))
   (( prev == 1 && LAST_CHECK > 0 && elapsed > 3 * INTERVAL )) && gap=1
   LAST_CHECK=$t
-  attended=$(read_attended)
+  lid=$(read_lid) d=$(read_displays)   # read_attended's rule, from values also checked below
+  [[ $lid == open || $d == <1-> ]] && attended=1 || attended=0
+  u=; [[ $lid == '?' ]] && u='lid state'; [[ $d == '?' ]] && u+="${u:+ and }monitor count"
+  if [[ -n $u ]]; then check_fail lid "$u unreadable"; else check_pass lid; fi
   read -r th lpm <<< $(read_os)
   temp=$(read_temp)
   read -r tmin tmax <<< $(read_temp_range)
