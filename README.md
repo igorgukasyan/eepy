@@ -1,5 +1,7 @@
 # eepy
 
+[![test](https://github.com/igorgukasyan/eepy/actions/workflows/test.yml/badge.svg)](https://github.com/igorgukasyan/eepy/actions/workflows/test.yml)
+
 Keeps a MacBook awake with the lid closed while Claude Code is working, then lets it sleep. Close the lid, put it in your bag, and the sessions keep running until they finish.
 
 A sleeping kitty in the terminal shows what it is doing.
