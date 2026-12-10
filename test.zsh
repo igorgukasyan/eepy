@@ -307,6 +307,10 @@ t_claude_pid() {
   is "$(claude_pid 4242)" "" uc35-stops-at-pid-1
   PS_PPID=(5 6 6 5); PS_COMM=(5 zsh 6 zsh)
   is "$(claude_pid 5)" "" cycle-capped
+  PS_PPID=(4242 4300 4300 4200 4200 1); PS_COMM=(4242 /bin/zsh 4300 'claude bg-spare' 4200 'claude bg-pty-host')
+  is "$(claude_pid 4242)" 4300 background-session
+  PS_COMM=(4242 /bin/zsh 4300 node 4200 'claude bg-pty-host')
+  is "$(claude_pid 4242)" "" never-the-pty-host-it-outlives-the-session
 }
 t_hook() {
   claude_pid() { print 4000 }; PS_LSTART=(4000 'Tue Oct 20 13:33:01 2026    '); NOW=1000

@@ -452,13 +452,14 @@ hook_next() {
   esac
 }
 
-# Prints the first pid at or above $1 in the process tree whose comm is CLAUDE_NAME, or nothing.
+# Prints the first pid at or above $1 in the process tree whose comm is CLAUDE_NAME, or nothing. A background session
+# runs in "claude bg-spare", under a "claude bg-pty-host" that must never match: it outlives the session.
 claude_pid() {
   local pid=$1 comm i
   for (( i = 0; i < HOPS; i++ )); do
     [[ $pid == <-> ]] && (( pid > 1 )) || return 0
     comm=$(ps -o comm= -p $pid 2>/dev/null) || return 0
-    [[ ${comm:t} == $CLAUDE_NAME ]] && { print -r -- $pid; return 0 }
+    [[ ${comm:t} == $CLAUDE_NAME || $comm == "$CLAUDE_NAME bg-spare" ]] && { print -r -- $pid; return 0 }
     pid=$(ps -o ppid= -p $pid 2>/dev/null) || return 0
     pid=${pid// /}
   done
