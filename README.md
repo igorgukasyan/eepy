@@ -6,6 +6,8 @@ Keeps a MacBook awake with the lid closed while Claude Code is working, then let
 
 A sleeping kitty in the terminal shows what it is doing.
 
+<p align="center"><img src="art/panel.png" width="560" alt="eepy's terminal panel: a sleeping kitty, status, gauges and sessions"></p>
+
 ## How it works
 
 macOS sleeps on lid close, and `caffeinate` cannot stop that on battery. eepy uses `pmset disablesleep 1` while any Claude Code session is busy (including background commands, sub-agents and loops), and switches it back off 2 minutes after work ends. If the lid is closed at that point, it sleeps the Mac with `pmset sleepnow`.
