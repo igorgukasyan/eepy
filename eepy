@@ -3,7 +3,8 @@
 
 zmodload zsh/datetime zsh/system
 
-VERSION=0.1.0
+VERSION=0.2.0
+INSTALL_URL=https://raw.githubusercontent.com/igorgukasyan/eepy/main/install.sh
 
 # ---- Defaults (owner-editable) ----
 DEFAULT_CLAUDE=1      # 1 = plain eepy is Claude-aware, 0 = plain eepy keeps the Mac awake like a stronger caffeinate
@@ -209,6 +210,7 @@ Commands:
   eepy --unplug         also treat "on battery" as a trigger
   eepy --low-power      also treat Low Power Mode as a trigger
   eepy setup            one-time install
+  eepy update           install the latest eepy from GitHub (stop eepy first)
   eepy uninstall        undo everything setup did
   eepy hook             internal: called by Claude Code hooks
   eepy watchdog         internal: called by the watchdog job every minute
@@ -767,13 +769,19 @@ setup() {
   merged=$(print -r -- $json | unmerge_hooks $EEPY_PATH | merge_hooks $me) ||
     { setup_fail 5 "settings.json is not valid JSON; it was not changed"; return 1 }
   write_settings $settings $merged || { setup_fail 5 "writing settings.json"; return 1 }
-  print "eepy is set up:
+  print "eepy $VERSION is set up:
   sudoers rule   /etc/sudoers.d/eepy
   watchdog job   $DAEMON_PLIST
   command        ~/.local/bin/eepy -> $me (copied from $EEPY_PATH)
   hooks          merged into $settings (backup: $backup)
-To update eepy later, run setup again from the new version.
+To update eepy later, stop it and run: eepy update
 Start a new Claude Code session for the hooks to take effect, then run: eepy"
+}
+
+# The README's one-line install: downloads GitHub's main branch and runs its setup.
+update() {
+  setopt local_options pipefail
+  curl -fsSL $INSTALL_URL | zsh
 }
 
 uninstall() {
@@ -926,7 +934,7 @@ parse_args() {
   local secs
   while (( $# )); do
     case $1 in
-      setup|uninstall|hook|watchdog) CMD=$1 ;;
+      setup|update|uninstall|hook|watchdog) CMD=$1 ;;
       --claude) NOCLAUDE=0 ;;
       --no-claude) NOCLAUDE=1 ;;
       --unplug) UNPLUG=1 ;;
@@ -950,6 +958,7 @@ main() {
     run) run || rc=1 ;;
     watchdog) watchdog ;;
     setup) setup || rc=1 ;;
+    update) update || rc=1 ;;
     uninstall) uninstall || rc=1 ;;
   esac
   exit $rc

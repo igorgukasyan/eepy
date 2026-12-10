@@ -242,6 +242,8 @@ One plain-text log at `~/Library/Logs/eepy.log`. In a terminal, eepy shows a sta
 3. Installs the watchdog plist as root-owned (`install -m 644 -o root -g wheel`) at `/Library/LaunchDaemons/local.eepy.watchdog.plist` and loads it into the system domain. It also removes the old user LaunchAgent (`~/Library/LaunchAgents/local.eepy.watchdog.plist`) if an earlier version installed one.
 4. Merges the hooks into `~/.claude/settings.json`. It backs the file up first, aborts without writing on any `jq` error, keeps every existing setting and hook, and adds no duplicates. Hooks left by an older install that ran `eepy` from the repo are removed.
 
+`install.sh` is the one-line install (`curl -fsSL https://raw.githubusercontent.com/igorgukasyan/eepy/main/install.sh | zsh`): it downloads GitHub's `main` branch into a temp folder, runs that `eepy setup`, and deletes the folder. `eepy update` runs the same one-liner, so an update is always the latest `main`. A failed download changes nothing.
+
 eepy always calls `sudo -n`, so it never prompts mid-run. At start it checks the rule with `sudo -k -n -l` for all three commands, so cached credentials can't hide a missing rule, and refuses to run if not. Setup confirms the rule the same way.
 
 `uninstall` refuses while eepy is running. Otherwise it releases if held, then removes exactly what setup added and nothing else, removing the watchdog last.

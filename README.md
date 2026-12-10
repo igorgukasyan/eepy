@@ -23,10 +23,10 @@ A watchdog job checks every minute and re-enables sleep if eepy has crashed, hun
 Needs a MacBook on macOS 15 or later (for the built-in `jq`) and Claude Code. Setup asks for your password once.
 
 ```sh
-./eepy setup
+curl -fsSL https://raw.githubusercontent.com/igorgukasyan/eepy/main/install.sh | zsh
 ```
 
-This adds:
+This downloads eepy from GitHub's `main` branch and runs `eepy setup`. From a clone, `./eepy setup` does the same with your local copy. Setup adds:
 
 - a copy of `eepy` and `kitty.txt` in `~/.eepy/`, which everything below runs, so moving or pulling the repo doesn't change the running version
 - a sudoers rule that allows only the three `pmset` commands eepy needs (`/etc/sudoers.d/eepy`)
@@ -34,7 +34,7 @@ This adds:
 - the `eepy` command (`~/.local/bin/eepy`, a link to the copy)
 - Claude Code hooks in `~/.claude/settings.json` (a backup is saved next to it)
 
-Start a new Claude Code session afterwards so the hooks load. To update, pull and run `./eepy setup` again. `eepy uninstall` removes all of it.
+Start a new Claude Code session afterwards so the hooks load. To update, stop eepy and run `eepy update`. `eepy uninstall` removes all of it.
 
 On a company-managed Mac, ask IT first: security tools may flag a new sudoers rule or system background job.
 

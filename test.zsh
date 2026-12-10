@@ -102,6 +102,7 @@ t_args() {
   parse_args;                                                  is "$LIMIT $FLOOR $UNPLUG" "0 20 0" resets-between-calls
   DEFAULT_FLOOR=30; parse_args;                                is "$FLOOR" 30 owner-edited-default
   parse_args setup;                                            is "$CMD" setup setup
+  parse_args update;                                           is "$CMD" update update
   parse_args --nope 2>/dev/null      && is accepted rejected unknown-flag
   parse_args --battery 0 2>/dev/null && is accepted rejected battery-0
   parse_args 90 2>/dev/null          && is accepted rejected duration-without-unit
@@ -235,6 +236,26 @@ t_block_drawn() { loop_reset; lid Yes; NOW=990; sess working; HOLDING=1; held Ye
   check_fail hold "hold failed: read back Yes, sudo: ${(l:80::x:)}"; checks_block
   local s=${${CHECKS[2]#$'\e[31m'}%$'\e[0m'}
   (( $#s <= 65 )) && [[ $s == *… ]] || is "$#s $s" '<= 65, ending …' long-detail-cut
+}
+t_update() {   # eepy update runs the same installer as the README's one-line install
+  curl() { print -r -- "$*" >> $EEPY_HOME/calls; print -r -- "print ran > $EEPY_HOME/ran" }
+  rm -f $EEPY_HOME/calls $EEPY_HOME/ran; update; is $? 0 update-ok
+  is "$(<$EEPY_HOME/calls)" "-fsSL https://raw.githubusercontent.com/igorgukasyan/eepy/main/install.sh" fetches-installer
+  [[ -e $EEPY_HOME/ran ]] || is missing ran runs-installer
+  curl() { return 22 }; update 2>/dev/null; is $? 22 download-failure-fails
+}
+t_install() {   # install.sh downloads main, unpacks it and runs the new eepy's setup, with kitty.txt beside it
+  local b=$EEPY_HOME/bin; mkdir -p $b
+  print -r -- "#!/bin/sh
+git -C ${TEST_FILE:h} archive --format=tar.gz --prefix=eepy-main/ HEAD" > $b/curl
+  print -r -- '#!/bin/sh
+[ -f "${1%/eepy}/kitty.txt" ] && echo "$2" > '$EEPY_HOME'/setup-ran' > $b/zsh
+  chmod +x $b/curl $b/zsh
+  PATH=$b:$PATH /bin/zsh ${TEST_FILE:h}/install.sh; is $? 0 install-ok
+  is "$(<$EEPY_HOME/setup-ran 2>/dev/null)" setup runs-setup-beside-kitty
+  rm -f $EEPY_HOME/setup-ran; print -r -- $'#!/bin/sh\nexit 22' > $b/curl
+  PATH=$b:$PATH /bin/zsh ${TEST_FILE:h}/install.sh 2>/dev/null; is $? 1 download-failure-fails
+  [[ -e $EEPY_HOME/setup-ran ]] && is ran "not run" no-setup-after-failed-download
 }
 t_power_check() { loop_reset; local d=$EEPY_HOME/checks
   held Yes; SUDO_RC=1; release; [[ -e $d/release ]] || is missing recorded release-recorded
