@@ -66,6 +66,7 @@ default_state() {
   PMSET_BATT="Now drawing from 'Battery Power'
  -InternalBattery-0 (id=1234567)	57%; discharging; 5:00 remaining present: true"
   CALLS=()
+  COLUMNS=80   # zsh sets 0 without a terminal; the panel needs over 65
 }
 
 load_eepy() {
@@ -103,6 +104,11 @@ t_args() {
   DEFAULT_FLOOR=30; parse_args;                                is "$FLOOR" 30 owner-edited-default
   parse_args setup;                                            is "$CMD" setup setup
   parse_args update;                                           is "$CMD" update update
+  parse_args --help;                                           is "$CMD" help help
+  parse_args -h;                                               is "$CMD" help h
+  parse_args --help uninstall;                                 is "$CMD" help help-wins-over-later-command
+  parse_args setup -h;                                         is "$CMD" help help-wins-over-earlier-command
+  local out; out=$(zsh $EEPY_SRC --help 2>/dev/null);          is "$? ${out%%$'\n'*}" "0 Commands:" help-on-stdout-exit-0
   parse_args --nope 2>/dev/null      && is accepted rejected unknown-flag
   parse_args --battery 0 2>/dev/null && is accepted rejected battery-0
   parse_args 90 2>/dev/null          && is accepted rejected duration-without-unit
@@ -229,7 +235,7 @@ t_block_drawn() { loop_reset; lid Yes; NOW=990; sess working; HOLDING=1; held Ye
   check_once                         # an ordinary check fills PANEL
   SUDO_RC=1; NOW=1000; check_once    # time limit with the lid closed: stopping, and the release fails
   [[ -e $EEPY_HOME/checks/release ]] || is missing recorded stop-release-recorded
-  SHOW=panel LOG_N=$(wc -l < $EEPY_LOG) PANEL_H=0; show > $EEPY_HOME/o
+  SHOW=panel LOG_B=$(stat -f %z $EEPY_LOG) PANEL_H=0; show > $EEPY_HOME/o
   local -a o; o=("${(@f)$(<$EEPY_HOME/o)}")
   [[ $o[1] == $'\e[31m ▲ CHECK FAILED since '* ]] || is "$o[1]" "red header" block-drawn-while-stopping
   is $PANEL_H $#o height-matches-printed-lines
@@ -244,18 +250,52 @@ t_update() {   # eepy update runs the same installer as the README's one-line in
   [[ -e $EEPY_HOME/ran ]] || is missing ran runs-installer
   curl() { return 22 }; update 2>/dev/null; is $? 22 download-failure-fails
 }
-t_install() {   # install.sh downloads main, unpacks it and runs the new eepy's setup, with kitty.txt beside it
+t_install() {   # install.sh finds the latest release through GitHub's redirect, downloads that tag and runs its setup
   local b=$EEPY_HOME/bin; mkdir -p $b
-  print -r -- "#!/bin/sh
-git -C ${TEST_FILE:h} archive --format=tar.gz --prefix=eepy-main/ HEAD" > $b/curl
+  # fake curl: CURL_RC fails every call, REDIRECT is where releases/latest leads, TARBALL_RC fails only the download
+  print -r -- '#!/bin/sh
+[ -n "$CURL_RC" ] && exit $CURL_RC
+case "$*" in *url_effective*) echo "${REDIRECT:-https://github.com/igorgukasyan/eepy/releases/tag/v9.9.9}"; exit 0 ;; esac
+[ -n "$TARBALL_RC" ] && exit $TARBALL_RC
+for a; do :; done; echo "$a" > '$EEPY_HOME'/url
+git -C '${TEST_FILE:h}' archive --format=tar.gz --prefix=eepy-v9.9.9/ HEAD' > $b/curl
   print -r -- '#!/bin/sh
 [ -f "${1%/eepy}/kitty.txt" ] && echo "$2" > '$EEPY_HOME'/setup-ran' > $b/zsh
   chmod +x $b/curl $b/zsh
-  PATH=$b:$PATH /bin/zsh ${TEST_FILE:h}/install.sh; is $? 0 install-ok
+  inst() { rm -f $EEPY_HOME/setup-ran; env "$@" PATH=$b:$PATH /bin/zsh ${TEST_FILE:h}/install.sh 2>$EEPY_HOME/err }
+  inst; is $? 0 install-ok
   is "$(<$EEPY_HOME/setup-ran 2>/dev/null)" setup runs-setup-beside-kitty
-  rm -f $EEPY_HOME/setup-ran; print -r -- $'#!/bin/sh\nexit 22' > $b/curl
-  PATH=$b:$PATH /bin/zsh ${TEST_FILE:h}/install.sh 2>/dev/null; is $? 1 download-failure-fails
+  is "$(<$EEPY_HOME/url 2>/dev/null)" https://github.com/igorgukasyan/eepy/archive/refs/tags/v9.9.9.tar.gz downloads-latest-tag
+  inst REDIRECT=https://github.com/igorgukasyan/eepy/releases; is $? 1 no-release-fails
+  [[ -e $EEPY_HOME/setup-ran ]] && is ran "not run" no-setup-without-release
+  grep -q 'no published release found' $EEPY_HOME/err || is missing said said-no-release
+  inst CURL_RC=22; is $? 1 unreachable-fails
+  [[ -e $EEPY_HOME/setup-ran ]] && is ran "not run" no-setup-when-unreachable
+  inst TARBALL_RC=22; is $? 1 download-failure-fails
   [[ -e $EEPY_HOME/setup-ran ]] && is ran "not run" no-setup-after-failed-download
+}
+t_config() {   # ~/.eepy/config changes the defaults and thoughts, never the safety constants
+  cfg() { zsh -fc "source $EEPY_SRC; print -r -- \$DEFAULT_FLOOR \$TEMP_MAX \$THOUGHTS[-1]" 2>/dev/null }
+  is "$(cfg)" "20 4000 unproductive and thriving" no-config-keeps-defaults
+  print -r -- 'DEFAULT_FLOOR=15; THOUGHTS+=(idle "naps are praxis"); TEMP_MAX=9999' > $EEPY_HOME/config
+  is "$(cfg)" "15 4000 naps are praxis" config-changes-defaults-not-safety
+  print -r -- $'DEFAULT_FLOOR=15\nif then' > $EEPY_HOME/config
+  local out; out=$(cfg); is "$? $out" "0 15 4000 unproductive and thriving" broken-config-still-loads
+  print -r -- 'exit 3' > $EEPY_HOME/config   # the hook and the watchdog need nothing from it, so they never read it
+  local w; for w in hook watchdog; do
+    out=$(zsh -fc "source $EEPY_SRC $w; print -r -- \$TEMP_MAX" 2>/dev/null); is "$? $out" "0 4000" $w-skips-config
+  done
+  refused() {   # eepy under the stubs: its status, or 9 if it is still running after 3 s
+    zsh $TEST_FILE child --no-claude >/dev/null 2>$EEPY_HOME/err2 & local p=$! i
+    for i in {1..30}; do kill -0 $p 2>/dev/null || { wait $p; return }; sleep 0.1; done
+    kill -KILL $p; wait $p 2>/dev/null; return 9
+  }
+  for w in INTERVAL=30s INTERVAL=90 DEFAULT_FLOOR=15% DEFAULT_FLOOR=0 GRACE=2m; do
+    print -r -- $w > $EEPY_HOME/config; rm -f $EEPY_HOME/calls
+    refused; is $? 1 refuses-$w
+    grep -q 'disablesleep 1' $EEPY_HOME/calls 2>/dev/null && is held "not held" no-hold-$w
+    grep -q "$EEPY_HOME/config" $EEPY_HOME/err2 || is missing named names-config-$w
+  done
 }
 t_power_check() { loop_reset; local d=$EEPY_HOME/checks
   held Yes; SUDO_RC=1; release; [[ -e $d/release ]] || is missing recorded release-recorded
@@ -482,13 +522,16 @@ t_panel() { loop_reset; load_kitty; lid No; NOW=1000; END=8200; FLOOR=20; sess w
   is "$PANEL[5]" " battery  ██████░░░░  57%      limit 20%" panel-battery
   is "$PANEL[6]" " temp     ███████░░░  30.3°C   limit 40°C" panel-temp
   is "$PANEL[8]" " a         ▶ working   0s" panel-session
-  SHOW=panel LOG_N=$(wc -l < $EEPY_LOG); log "holding: x"; log "hook a none -> working (X)"; log "hold: y"
+  SHOW=panel LOG_B=$(stat -f %z $EEPY_LOG); log "holding: x"; log "hook a none -> working (X)"; log "hold: y"
   show > $EEPY_HOME/o; local o=$(<$EEPY_HOME/o); is "${o%%$'\n'*}" "${$(tail -1 $EEPY_LOG)#* }" show-skips-routine-lines
   [[ $MOOD == working && -n $THOUGHT && $o == *"$THOUGHT"* ]] || is missing drawn kitty-drawn-with-thought
   is $PANEL_H $(( 18 + $#PANEL )) height-counts-kitty
   is ${#PANEL[3]} $(( 1 + ${#KITTY[1]} )) dividers-as-wide-as-kitty
   [[ $o == *"$PANEL[1]"* ]] || is missing drawn show-draws-panel
-  LOG_N=$(wc -l < $EEPY_LOG) PANEL_H=9; is "$(show last)" $'\e[9A\e[J' show-last-erases-panel
+  LOG_B=$(stat -f %z $EEPY_LOG) PANEL_H=9; is "$(show last)" $'\e[9A\e[J' show-last-erases-panel
+  COLUMNS=65 PANEL_H=0; log "hold: z"; show > $EEPY_HOME/o
+  is "$(<$EEPY_HOME/o)" "${$(tail -1 $EEPY_LOG)#* }" narrow-terminal-log-lines-only; is $PANEL_H 0 narrow-no-panel
+  COLUMNS=80
   OS_OUT='2 0'; NOW=1030; check_once; is "$PANEL[3]" " TRIGGER heat: thermal pressure 2 (limit 2)" panel-paused-reason }
 t_kitty() { load_kitty; is "$KITTY_H $#KITTY $KITTY_ROW" "18 108 4" loads-six-frames
   THOUGHTS=(idle hi) MOOD=idle; kitty; [[ $KLINES[KITTY_ROW+1] == *⠀hi⠀* ]] || is "$KLINES[KITTY_ROW+1]" "hi in the cloud" thought-in-cloud
@@ -693,7 +736,7 @@ t_setup_fixes() {   # settings.json mode, failed release, foreign link, bad merg
   [[ -e $EEPY_LOG ]] || is missing created log-created
   is "$(jq -r .model $HOME/.claude/settings.json)" opus setup-keeps-settings
   AGENT_RC=1 setup >/dev/null 2>$EEPY_HOME/err2; is $? 1 step3-fails
-  grep -q "sudoers rule .* is installed; run \"$EEPY_PATH uninstall\"" $EEPY_HOME/err2 || is missing said step3-uninstall-hint
+  grep -q "sudoers rule .* is installed; run \"$EEPY_HOME/eepy uninstall\"" $EEPY_HOME/err2 || is missing said step3-uninstall-hint
   NO_STAMP=1 setup >/dev/null 2>$EEPY_HOME/err2; is $? 1 not-run-fails
   grep -qF 'the watchdog job did not run; macOS may have blocked it (check System Settings > General > Login Items)' $EEPY_HOME/err2 || is missing said not-run-message
   mkdir -p $HOME/Library/LaunchAgents; : > $HOME/Library/LaunchAgents/local.eepy.watchdog.plist
@@ -701,6 +744,8 @@ t_setup_fixes() {   # settings.json mode, failed release, foreign link, bad merg
   [[ -e $HOME/Library/LaunchAgents/local.eepy.watchdog.plist ]] && is present removed old-agent-plist-removed
   rm $HOME/.claude/settings.json; setup >/dev/null 2>&1
   is "$(stat -f %Lp $HOME/.claude/settings.json)" 600 setup-new-file-600
+  path=(${path:#$HOME/.local/bin}); setup 2>/dev/null | grep -q 'not on your PATH' || is missing said path-hint
+  path+=($HOME/.local/bin); setup 2>/dev/null | grep -q 'not on your PATH' && is said "not said" no-hint-when-on-path
   CALLS=()
   uninstall >/dev/null 2>&1; is $? 0 uninstall-ok
   (( ${CALLS[(I)launchctl bootout system/local.eepy.watchdog]} )) || is missing called daemon-booted-out
@@ -715,6 +760,28 @@ t_setup_fixes() {   # settings.json mode, failed release, foreign link, bad merg
   grep -q 'could not re-enable sleep' $EEPY_HOME/err2 || is missing said release-message
   local out; out=$(print '   ' | merge_hooks /x); is "$? $out" "1 " blank-output-fails
   out=$(print '[]' | unmerge_hooks /x); is "$? $out" "1 " non-object-fails
+}
+t_settings_link() {   # dotfiles kept in a repo: the link stays a link and the file it points to gets the change
+  mkdir -p $EEPY_HOME/dot; print -r '{"a":1}' > $EEPY_HOME/dot/s.json; ln -s $EEPY_HOME/dot/s.json $EEPY_HOME/link.json
+  write_settings $EEPY_HOME/link.json '{"a":2}'; is $? 0 written
+  [[ -L $EEPY_HOME/link.json ]] || is plain link link-kept
+  is "$(<$EEPY_HOME/dot/s.json)" '{"a":2}' target-changed
+  is "$(ls -A $EEPY_HOME/dot)" s.json no-temp-left
+}
+t_backups() {   # an unchanged settings.json reuses the newest eepy backup instead of piling up another
+  HOME=$(mktemp -d); mkdir -p $HOME/.claude; print -r '{"model":"opus"}' > $HOME/.claude/settings.json
+  local b=$HOME/.claude/settings.json.eepy-backup-
+  NOW=1000; setup >/dev/null 2>&1; NOW=2000; setup >/dev/null 2>&1; NOW=3000; setup >/dev/null 2>&1
+  is "$(print -r -- $b*)" "${b}1000 ${b}2000" original-then-merged-then-reused
+  is "$(jq -r .model ${b}1000)" opus first-backup-is-the-original
+  NOW=4000; uninstall >/dev/null 2>&1; is "$(print -r -- $b*)" "${b}1000 ${b}2000" uninstall-reuses-too
+}
+t_show_bytes() {   # the log is read from a byte offset: multibyte characters must not shift it
+  local LC_ALL=en_US.UTF-8; SHOW=plain LOG_B=0; : > $EEPY_LOG
+  log "a 30.3°C · x"; show > $EEPY_HOME/o; is "$(<$EEPY_HOME/o)" "${$(tail -1 $EEPY_LOG)#* }" first-line
+  log "b"; show > $EEPY_HOME/o; is "$(<$EEPY_HOME/o)" "${$(tail -1 $EEPY_LOG)#* }" only-the-new-line
+  is $LOG_B $(stat -f %z $EEPY_LOG) offset-is-file-size
+  show > $EEPY_HOME/o; is "$(<$EEPY_HOME/o)" "" nothing-new-nothing-shown
 }
 t_runner_unknown_group() { zsh $TEST_FILE t_no_such_group >/dev/null 2>&1 && is passed failed unknown-group-fails }
 

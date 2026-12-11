@@ -3,7 +3,7 @@
 
 zmodload zsh/datetime zsh/system
 
-VERSION=0.2.0
+VERSION=0.3.0
 INSTALL_URL=https://raw.githubusercontent.com/igorgukasyan/eepy/main/install.sh
 
 # ---- Defaults (owner-editable) ----
@@ -66,6 +66,10 @@ typeset -ga THOUGHTS=(
   idle     "unproductive and thriving"
 )
 
+# ---- Owner settings: ~/.eepy/config, a zsh file of lines like the ones above (DEFAULT_FLOOR=15, THOUGHTS+=(idle "...")).
+# Updates never touch it. Read before the safety constants, so it can't change them. The hook and the watchdog skip it.
+[[ $1 != (hook|watchdog) && -r ${EEPY_HOME:-$HOME/.eepy}/config ]] && source ${EEPY_HOME:-$HOME/.eepy}/config
+
 # ---- Safety constants: do not change ----
 THERMAL_MAX=2         # OS thermal pressure "serious" or worse
 TEMP_MAX=4000         # battery temperature, hundredths of a degree C
@@ -88,8 +92,8 @@ DAEMON_PLIST=/Library/LaunchDaemons/local.eepy.watchdog.plist
 HOLDING=0 LAST_CHECK=0 LAST_ACTIVE=0 END=0 STOPPING= LAST_SUMMARY= ACTIVE=0 REPORT= LOCK_FD=
 # ---- Screen lock: SEEN is "<lid> <attended>" as last seen by lock_check, empty before the first check ----
 SEEN=
-# ---- Terminal display (SHOW is panel, plain, or empty before start; LOG_N counts log lines already shown) ----
-SHOW= LOG_N=0 PANEL_H=0 PANEL=() MOOD=idle THOUGHT= THOUGHT_MOOD=   # MOOD: the state the kitty thinks about
+# ---- Terminal display (SHOW is panel, plain, or empty before start; LOG_B counts log bytes already shown) ----
+SHOW= LOG_B=0 PANEL_H=0 PANEL=() MOOD=idle THOUGHT= THOUGHT_MOOD=   # MOOD: the state the kitty thinks about
 # The kitty (kitty.txt, made by art/gen.py): KITTY holds every animation frame, KITTY_H lines each. The thought goes
 # in row KITTY_ROW between columns KITTY_A and KITTY_B (0-based). TICK picks the next frame; KLINES is the one drawn.
 KITTY=() KITTY_H=0 KITTY_ROW=0 KITTY_A=0 KITTY_B=0 TICK=0 KLINES=()
@@ -212,6 +216,7 @@ Commands:
   eepy setup            one-time install
   eepy update           install the latest eepy from GitHub (stop eepy first)
   eepy uninstall        undo everything setup did
+  eepy --help           this list
   eepy hook             internal: called by Claude Code hooks
   eepy watchdog         internal: called by the watchdog job every minute
 USAGE
@@ -387,20 +392,22 @@ panel() {
 }
 
 # show [last]: prints new log lines (time only; routine status, safety and hook lines skipped) above the panel, then
-# redraws the panel in place, or removes it when last. -u1 writes through a throwaway stream: a dead terminal
-# leaves nothing buffered for later builtins to re-report.
-# ponytail: assumes the terminal is wider than the panel (65 columns with the kitty); a narrower one leaves stale lines.
+# redraws the panel in place, or removes it when last. The panel needs over 65 columns (the kitty and the red block are
+# 65 wide and a wrapped line breaks the redraw), so a narrower terminal gets the log lines only. New lines are read from
+# byte LOG_B on: tail -c jumps there, where tail -n would read the whole log every second. -u1 writes through a
+# throwaway stream: a dead terminal leaves nothing buffered for later builtins to re-report.
 show() {
   [[ -n $SHOW ]] || return 0
-  local out= line
+  local out= line new
   (( PANEL_H )) && out=$'\e['$PANEL_H$'A\e[J'
-  for line in ${(f)"$(tail -n +$(( LOG_N + 1 )) $EEPY_LOG 2>/dev/null)"}; do
-    (( LOG_N++ ))
+  new=$(tail -c +$(( LOG_B + 1 )) $EEPY_LOG 2>/dev/null; print -n .); new=${new%.}   # the dot keeps trailing newlines
+  () { setopt local_options no_multibyte; (( LOG_B += $#1 )) } "$new"   # bytes, not characters: °C and · are two each
+  for line in ${(f)new}; do
     [[ $SHOW == panel && ${line#* * } == (((not\ |)holding|safety):*|hook\ *) ]] && continue
     out+=${line#* }$'\n'
   done
   PANEL_H=0
-  if [[ $SHOW == panel && -z $1 ]]; then
+  if [[ $SHOW == panel && -z $1 ]] && (( COLUMNS > 65 )); then
     checks_block   # here, not in panel(): a stopping eepy skips panel() but must still show a failed release
     kitty
     (( $#CHECKS )) && out+=${(F)CHECKS}$'\n'
@@ -709,17 +716,28 @@ lock_free() {
   ( zsystem flock -t 0 $EEPY_HOME/lock ) 2>/dev/null
 }
 
-# write_settings <file> <content>: temp file + mv, keeping the original's mode (600 for a new file).
+# write_settings <file> <content>: temp file + mv, keeping the original's mode (600 for a new file). A symlink is followed
+# (dotfiles kept in a repo), so the link stays and the file it points to changes.
 write_settings() {
-  local tmp=$1.eepy-tmp.$$
-  if [[ -e $1 ]]; then cp -p $1 $tmp || return 1; else ( umask 077; : > $tmp ) || return 1; fi
-  print -r -- $2 > $tmp && mv -f $tmp $1 || { rm -f $tmp; return 1 }
+  local f=${1:A} tmp
+  tmp=$f.eepy-tmp.$$
+  if [[ -e $f ]]; then cp -p $f $tmp || return 1; else ( umask 077; : > $tmp ) || return 1; fi
+  print -r -- $2 > $tmp && mv -f $tmp $f || { rm -f $tmp; return 1 }
+}
+
+# backup_settings <file>: copies it to <file>.eepy-backup-<now> and prints that path, or prints the newest such backup
+# when the file hasn't changed since, so repeated updates don't pile up copies. Returns 1 if the copy fails.
+backup_settings() {
+  local b=$1.eepy-backup-$(now)
+  local -a old=($1.eepy-backup-*(NOn))   # newest first: the names end in epoch seconds
+  if (( $#old )) && cmp -s $1 $old[1]; then b=$old[1]; else cp $1 $b || return 1; fi
+  print -r -- $b
 }
 
 setup_fail() {   # setup_fail <step number, 0 for preparation> <what failed>
   print -u2 "eepy setup failed at step $1: $2"
   (( $1 >= 1 && $1 <= 2 )) && print -u2 "company security tooling may have blocked this; nothing else was changed"
-  (( $1 == 3 )) && print -u2 "the sudoers rule /etc/sudoers.d/eepy is installed; run \"$EEPY_PATH uninstall\" to remove it"
+  (( $1 == 3 )) && print -u2 "the sudoers rule /etc/sudoers.d/eepy is installed; run \"$EEPY_BIN uninstall\" to remove it"
   return 1
 }
 
@@ -758,9 +776,9 @@ setup() {
   mkdir -p $HOME/.local/bin
   ln -sf $me $HOME/.local/bin/eepy || { setup_fail 4 "linking ~/.local/bin/eepy"; return 1 }
   mkdir -p ${settings:h}
-  local json='{}' merged backup=$settings.eepy-backup-$(now)
+  local json='{}' merged backup
   if [[ -e $settings ]]; then
-    cp $settings $backup || { setup_fail 5 "backing up settings.json"; return 1 }
+    backup=$(backup_settings $settings) || { setup_fail 5 "backing up settings.json"; return 1 }
     json=$(<$settings)
   else
     backup="(none, the file did not exist)"
@@ -772,13 +790,16 @@ setup() {
   print "eepy $VERSION is set up:
   sudoers rule   /etc/sudoers.d/eepy
   watchdog job   $DAEMON_PLIST
-  command        ~/.local/bin/eepy -> $me (copied from $EEPY_PATH)
+  command        ~/.local/bin/eepy -> $me
   hooks          merged into $settings (backup: $backup)
 To update eepy later, stop it and run: eepy update
 Start a new Claude Code session for the hooks to take effect, then run: eepy"
+  (( ${path[(I)$HOME/.local/bin]} )) || print "
+~/.local/bin is not on your PATH, so the eepy command won't be found yet. Add this line to ~/.zshrc, then open a new terminal:
+  export PATH=\"\$HOME/.local/bin:\$PATH\""
 }
 
-# The README's one-line install: downloads GitHub's main branch and runs its setup.
+# The README's one-line install: downloads the latest GitHub release and runs its setup.
 update() {
   setopt local_options pipefail
   curl -fsSL $INSTALL_URL | zsh
@@ -794,8 +815,7 @@ uninstall() {
     release || { print -u2 "eepy uninstall: could not re-enable sleep (see $EEPY_LOG); stopped"; return 1 }
   fi
   if [[ -e $settings ]]; then
-    backup=$settings.eepy-backup-$(now)
-    cp $settings $backup || { print -u2 "eepy uninstall: cannot back up settings.json; stopped"; return 1 }
+    backup=$(backup_settings $settings) || { print -u2 "eepy uninstall: cannot back up settings.json; stopped"; return 1 }
     out=$(unmerge_hooks $me < $settings) || { print -u2 "eepy uninstall: settings.json is not valid JSON; stopped"; return 1 }
     write_settings $settings $out || { print -u2 "eepy uninstall: cannot write settings.json; stopped"; return 1 }
   fi
@@ -880,6 +900,8 @@ check_once() {
 }
 
 run() {
+  [[ $FLOOR == <1-99> && $GRACE == <-> && $INTERVAL == <1-60> ]] || {
+    print -u2 "eepy: check $EEPY_HOME/config: DEFAULT_FLOOR must be 1-99, GRACE whole seconds, INTERVAL 1-60 seconds"; return 1 }
   trap on_signal INT TERM HUP QUIT
   trap '' TSTP PIPE
   mkdir -p $EEPY_HOME/sessions 2>/dev/null || { print -u2 "cannot create $EEPY_HOME/sessions"; return 1 }
@@ -891,7 +913,7 @@ run() {
   local t=$(now) mt=$(stat -f %m $EEPY_HOME/watchdog 2>/dev/null)   # the watchdog stamps this file every minute
   [[ $mt == <-> ]] && (( t - mt >= 0 && t - mt <= 150 )) ||
     { print -u2 'the eepy watchdog has not run in the last 2.5 minutes; run "eepy setup"'; return 1 }
-  [[ -f $EEPY_LOG ]] && LOG_N=$(wc -l < $EEPY_LOG)
+  [[ -f $EEPY_LOG ]] && LOG_B=$(stat -f %z $EEPY_LOG)
   [[ -t 1 ]] && SHOW=panel || SHOW=plain
   [[ $SHOW == panel ]] && load_kitty
   local lim='no time limit' mode='Claude mode'
@@ -934,7 +956,8 @@ parse_args() {
   local secs
   while (( $# )); do
     case $1 in
-      setup|update|uninstall|hook|watchdog) CMD=$1 ;;
+      setup|update|uninstall|hook|watchdog) [[ $CMD == help ]] || CMD=$1 ;;   # --help anywhere wins
+      -h|--help) CMD=help ;;
       --claude) NOCLAUDE=0 ;;
       --no-claude) NOCLAUDE=1 ;;
       --unplug) UNPLUG=1 ;;
@@ -954,6 +977,7 @@ main() {
   parse_args "$@" || exit 1
   local rc=0
   case $CMD in
+    help) usage ;;
     hook) hook ;;  # always 0, never prints
     run) run || rc=1 ;;
     watchdog) watchdog ;;

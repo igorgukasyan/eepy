@@ -20,27 +20,31 @@ Its rule is "better asleep than damaged". It releases and sleeps the Mac when:
 - a sensor can't be read
 - optionally, the Mac goes on battery (`--unplug`) or into Low Power Mode (`--low-power`)
 
-A watchdog job checks every minute and re-enables sleep if eepy has crashed, hung or been killed. Closing the lid while eepy holds also locks the screen.
+A watchdog job checks every minute and re-enables sleep if eepy has crashed, hung or been killed. Closing the lid while eepy holds also sleeps the display, which locks the screen after the delay set in System Settings > Lock Screen.
 
 ## Install
 
 Needs a MacBook on macOS 15 or later (for the built-in `jq`) and Claude Code. Setup asks for your password once.
 
+Tested on an Apple Silicon MacBook Pro with macOS 26 and 27, with Claude Code in a terminal (including VS Code's built-in terminal) and its background sessions. Not tested yet: Intel Macs, macOS 15, the Claude desktop app and the VS Code extension's chat panel.
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/igorgukasyan/eepy/main/install.sh | zsh
 ```
 
-This downloads eepy from GitHub's `main` branch and runs `eepy setup`. From a clone, `./eepy setup` does the same with your local copy. Setup adds:
+This downloads the latest eepy release from GitHub and runs `eepy setup`. From a clone, `./eepy setup` does the same with your local copy. Setup adds:
 
 - a copy of `eepy` and `kitty.txt` in `~/.eepy/`, which everything below runs, so moving or pulling the repo doesn't change the running version
 - a sudoers rule that allows only the three `pmset` commands eepy needs (`/etc/sudoers.d/eepy`)
 - the watchdog job (`/Library/LaunchDaemons/local.eepy.watchdog.plist`)
-- the `eepy` command (`~/.local/bin/eepy`, a link to the copy)
-- Claude Code hooks in `~/.claude/settings.json` (a backup is saved next to it)
+- the `eepy` command (`~/.local/bin/eepy`, a link to the copy; setup tells you if that folder isn't on your PATH)
+- Claude Code hooks in `~/.claude/settings.json` (a backup is saved next to it; if the file is a symlink, the file it points to is changed)
 
 Start a new Claude Code session afterwards so the hooks load. To update, stop eepy and run `eepy update`. `eepy uninstall` removes all of it.
 
 On a company-managed Mac, ask IT first: security tools may flag a new sudoers rule or system background job.
+
+One user per Mac: the sudoers rule and the watchdog job have fixed names, so a second user's setup takes them over and the first user's eepy then refuses to start.
 
 ## Use
 
@@ -53,7 +57,9 @@ eepy --battery 10     # battery floor 10% instead of 20%
 
 Stop it with Ctrl-C. `eepy --help` prints every option.
 
-Pressing Esc in Claude Code tells eepy nothing, so that session counts as working for up to an hour. After an Esc, send any short message or `/exit` before closing the lid. Defaults and the kitty's thoughts are at the top of the `eepy` script.
+Pressing Esc in Claude Code tells eepy nothing, so that session counts as working for up to an hour. After an Esc, send any short message or `/exit` before closing the lid.
+
+To change the defaults or add the kitty's thoughts, put lines like `DEFAULT_FLOOR=15` or `THOUGHTS+=(idle "naps are praxis")` in `~/.eepy/config`. The names are at the top of the `eepy` script. eepy refuses to start if `DEFAULT_FLOOR`, `GRACE` or `INTERVAL` there is out of range. `eepy update` never touches this file; `eepy uninstall` removes it.
 
 The log is at `~/Library/Logs/eepy.log`. Every hold, release and sleep is written there with its reason.
 
@@ -63,8 +69,10 @@ eepy also checks itself all the time: its sensors, its power commands, that each
 
 ```sh
 zsh test.zsh          # self-check; stubs sudo and pmset, so it never touches the real power settings
-python3 -I art/gen.py # regenerate kitty.txt from art/cat.png
+python3 -I art/gen.py # regenerate kitty.txt from art/cat.png (needs Pillow)
 ```
+
+To release: bump `VERSION` in `eepy`, commit to `main`, tag it `vX.Y.Z`, push both, then publish a GitHub release from the tag. Installs and `eepy update` pick up the latest release.
 
 Design and plan: `docs/superpowers/specs/2026-10-20-eepy-design.md`, `docs/superpowers/plans/2026-10-20-eepy.md`. Parked ideas: `docs/ideas.md`.
 

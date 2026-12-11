@@ -22,7 +22,7 @@ Keeping a closed Mac awake on battery means switching off a system-wide safety b
 ## Non-goals
 
 - No GUI, menu bar item or notifications. Terminal only.
-- No config file. Defaults live at the top of the script.
+- No config file beyond an optional `~/.eepy/config` (zsh) for the defaults and the kitty's thoughts. The safety constants can't be set from it, and the hook and the watchdog don't read it.
 - Safety thresholds are not configurable (for now).
 - No work signal other than Claude Code (for now).
 - No log rotation.
@@ -106,14 +106,16 @@ eepy --battery 10     battery floor 10% (default 20%)
 eepy --unplug         also treat "on battery" as a trigger
 eepy --low-power      also treat Low Power Mode as a trigger
 eepy setup            one-time install
+eepy update           install the latest eepy from GitHub (stop eepy first)
 eepy uninstall        undo everything setup did
+eepy --help           this list
 eepy hook             internal: called by Claude Code hooks
 eepy watchdog         internal: called by the watchdog job every minute
 ```
 
 Flags combine. The time limit always means "for the next N", counted from when eepy starts. eepy runs in the foreground of the terminal it was started in and prints its log lines there. Ctrl-Z is ignored.
 
-Defaults at the top of the script (editable by the owner): Claude mode on (`DEFAULT_CLAUDE=1`, so plain `eepy` is Claude-aware as shipped; set it to 0 to make plain `eepy` work like a stronger `caffeinate`, with `--claude` turning Claude handling on), battery floor 20%, unplug off, Low Power Mode off, grace period 2 minutes, check interval 30 seconds. `--claude` and `--no-claude` override the default for one run; if both are given, the last one wins.
+Defaults at the top of the script (the owner overrides them in `~/.eepy/config`): Claude mode on (`DEFAULT_CLAUDE=1`, so plain `eepy` is Claude-aware as shipped; set it to 0 to make plain `eepy` work like a stronger `caffeinate`, with `--claude` turning Claude handling on), battery floor 20%, unplug off, Low Power Mode off, grace period 2 minutes, check interval 30 seconds. `--claude` and `--no-claude` override the default for one run; if both are given, the last one wins.
 
 Hardcoded safety: thermal pressure "serious" (2) or worse, battery temperature 40°C or more, the 1-hour activity cap, fail closed on unreadable sensors, unattended when the lid can't be read, the watchdog and its 90-second heartbeat limit, read-back of every change.
 
@@ -173,7 +175,7 @@ Only one eepy runs at a time (`zsystem flock` on a lock file, freed automaticall
 21. **Low Power Mode.** Default: nothing happens. With `--low-power`, same pattern as unplugged.
 22. **A sensor can't be read** while holding. Lid closed: stop, logged as FAILURE with the command and its error. Lid open: release until it reads again, logged as FAILURE. A failed lid read counts as lid closed unless a monitor is detected. A failed display read with the lid open counts as in use.
 23. **eepy hangs, is suspended or is killed.** Its heartbeat stops. Within about 2.5 minutes at worst (90-second heartbeat limit plus the 60-second watchdog interval), the watchdog releases, sleeps the Mac if unattended, and logs FAILURE.
-24. **Reboot or power loss while holding.** At login the watchdog releases and logs "found sleep still disabled", which means something went wrong last time.
+24. **Reboot or power loss while holding.** At login the watchdog releases and logs `FAILURE watchdog: heartbeat missing, sleep was disabled; releasing` (or the heartbeat's age), which means something went wrong last time.
 25. **eepy resumes after a long gap** (it hung, the watchdog released and slept the Mac, and eepy runs again during a wake in the bag). Gap with the lid closed: stop.
 26. **A background wake in the bag** after a "Claude finished" sleep, and a loop fires. eepy never starts holding while unattended, so the Mac goes back to sleep.
 27. **Releasing fails** (`pmset` errors, or the read-back isn't `No`). Logged loudly as FAILURE, printed to the terminal. eepy keeps treating the Mac as held and retries every check, also trying `sleepnow` each time if unattended. The watchdog keeps trying too.
@@ -213,7 +215,7 @@ Hook rules:
 - The hook always exits 0, prints nothing to stdout, never calls slow commands (`osascript`, `ioreg`), and finishes quickly. It must never be able to break or block Claude.
 - If no Claude process is found above it, the hook writes nothing and logs it.
 
-eepy reads the files every check. A file that can't be parsed counts as finished. A file whose process is dead (or whose start time no longer matches) is deleted.
+eepy reads the files every check. A file that can't be parsed is deleted, so it never counts. A file whose process is dead (or whose start time no longer matches) is deleted.
 
 ## Watchdog
 
@@ -223,7 +225,7 @@ It runs as the owner, not root, so it can't be used to gain privilege (only its 
 
 ## Logging
 
-One plain-text log at `~/Library/Logs/eepy.log`. In a terminal, eepy shows a status panel (state, lid, power source, heat, battery and temperature against their limits, and sessions) that redraws in place every second, with log lines scrolling above it. Above the panel sits the owner's sleeping cat in peach braille, with z's drifting up and a thought cloud that shows a random thought for the current state, changing every few seconds and never repeating one straight away; the thoughts are the owner-editable `THOUGHTS` list at the top of the script, one per line. The art lives in `kitty.txt`, made by `art/gen.py` from the owner's drawing; without that file eepy simply shows no cat. Routine status, safety and hook lines stay in the file only, and the panel is removed when eepy stops. When output is not a terminal, every line is printed as plain text. Terminal output is written separately rather than through a `tee` pipe. Every line has a timestamp. It records:
+One plain-text log at `~/Library/Logs/eepy.log`. In a terminal, eepy shows a status panel (state, lid, power source, heat, battery and temperature against their limits, and sessions) that redraws in place every second, with log lines scrolling above it. Above the panel sits the owner's sleeping cat in peach braille, with z's drifting up and a thought cloud that shows a random thought for the current state, changing every few seconds and never repeating one straight away; the thoughts are the owner-editable `THOUGHTS` list at the top of the script, one per line. The art lives in `kitty.txt`, made by `art/gen.py` from the owner's drawing; without that file eepy simply shows no cat. Routine status, safety and hook lines stay in the file only, and the panel is removed when eepy stops. The panel needs a terminal over 65 columns wide; a narrower one (checked at every redraw) gets the log lines without the panel. New log lines are read from a byte offset, so the cost doesn't grow with the log. When output is not a terminal, every line is printed as plain text. Terminal output is written separately rather than through a `tee` pipe. Every line has a timestamp. It records:
 
 - **Start:** version, flags and every setting in force, including the hardcoded safety limits.
 - **Each check while holding:** attended or not (lid, display), thermal pressure, battery %, battery temperature, power source, Low Power Mode, and each session's state and time since its last activity. Sessions quiet for longer than the 1h cap are counted, not listed. Lines use plain words and short durations (`2h20m`, `45s`).
@@ -237,16 +239,16 @@ One plain-text log at `~/Library/Logs/eepy.log`. In a terminal, eepy shows a sta
 
 `setup` first checks that `jq` is there (built into macOS 15 and later) and that a sudoers rule and the watchdog job can be installed on this managed Mac. If security tooling blocks either, it stops and says so. It asks for the password once, is safe to run again (running it from a newer version is how eepy is updated), and does four things:
 
-1. Copies `eepy` and `kitty.txt` into `~/.eepy/` and links that copy into `~/.local/bin`. The watchdog job and the hooks run the copy too, so moving or pulling the repo never changes what runs.
+1. Copies `eepy` and `kitty.txt` into `~/.eepy/` and links that copy into `~/.local/bin`. The watchdog job and the hooks run the copy too, so moving or pulling the repo never changes what runs. If `~/.local/bin` isn't on the PATH, setup ends by saying so and printing the line to add to `~/.zshrc`.
 2. Writes a sudoers rule allowing the owner, without a password, exactly `/usr/bin/pmset -a disablesleep 0`, `/usr/bin/pmset -a disablesleep 1` and `/usr/bin/pmset sleepnow`. It checks a temp copy with `visudo -cf`, then installs it with `install -m 440 -o root -g wheel` to `/etc/sudoers.d/eepy`. A broken sudoers file can lock out sudo, so it never writes there directly.
 3. Installs the watchdog plist as root-owned (`install -m 644 -o root -g wheel`) at `/Library/LaunchDaemons/local.eepy.watchdog.plist` and loads it into the system domain. It also removes the old user LaunchAgent (`~/Library/LaunchAgents/local.eepy.watchdog.plist`) if an earlier version installed one.
-4. Merges the hooks into `~/.claude/settings.json`. It backs the file up first, aborts without writing on any `jq` error, keeps every existing setting and hook, and adds no duplicates. Hooks left by an older install that ran `eepy` from the repo are removed.
+4. Merges the hooks into `~/.claude/settings.json`. It backs the file up first (reusing the newest eepy backup when the file hasn't changed since, so updates don't pile up copies), follows a symlink so a dotfiles link stays a link, aborts without writing on any `jq` error, keeps every existing setting and hook, and adds no duplicates. Hooks left by an older install that ran `eepy` from the repo are removed.
 
-`install.sh` is the one-line install (`curl -fsSL https://raw.githubusercontent.com/igorgukasyan/eepy/main/install.sh | zsh`): it downloads GitHub's `main` branch into a temp folder, runs that `eepy setup`, and deletes the folder. `eepy update` runs the same one-liner, so an update is always the latest `main`. A failed download changes nothing.
+`install.sh` is the one-line install (`curl -fsSL https://raw.githubusercontent.com/igorgukasyan/eepy/main/install.sh | zsh`): it finds the latest GitHub release through the `releases/latest` redirect, downloads that tag into a temp folder, runs that `eepy setup`, and deletes the folder. `eepy update` runs the same one-liner, so an update is always the latest release. No published release, or a failed download, changes nothing.
 
 eepy always calls `sudo -n`, so it never prompts mid-run. At start it checks the rule with `sudo -k -n -l` for all three commands, so cached credentials can't hide a missing rule, and refuses to run if not. Setup confirms the rule the same way.
 
-`uninstall` refuses while eepy is running. Otherwise it releases if held, then removes exactly what setup added and nothing else, removing the watchdog last.
+`uninstall` refuses while eepy is running. Otherwise it releases if held, then removes exactly what setup added and nothing else: the hooks, the command link, the sudoers rule, the watchdog job, then `~/.eepy`.
 
 Known limit: the sudo rule lets any process running as the owner set `disablesleep 1`. The watchdog undoes that within a minute whenever eepy isn't running.
 
